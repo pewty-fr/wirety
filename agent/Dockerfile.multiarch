@@ -44,6 +44,14 @@ RUN apk add --no-cache \
     iproute2 \
     && rm -rf /var/cache/apk/*
 
+# Ubuntu 26.04+ hosts ship AppArmor profiles attached to /usr/bin/wg and
+# /usr/bin/wg-quick (package apparmor). Containers share the host's AppArmor
+# policy, so those profiles also confine the tools at these paths in this
+# Alpine image, and refuse what they run here (readlink is busybox, ip is not
+# /usr/bin/ip…): "wg-quick: line 11: /usr/bin/readlink: Permission denied".
+# Serve them from /usr/local/bin, first in PATH, which no profile attaches to.
+RUN mv /usr/bin/wg /usr/bin/wg-quick /usr/local/bin/
+
 # Create non-root user for security
 RUN addgroup -g 1000 wirety && \
     adduser -D -u 1000 -G wirety wirety
