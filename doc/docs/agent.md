@@ -209,6 +209,8 @@ export NAT_INTERFACES=ens6
 
 The agent calls `modprobe nf_conntrack` automatically at startup (and `nft_compat` on `iptables-nft` systems). These modules ship with the kernel on all mainstream distributions and require no manual installation. If one is unavailable, the agent logs a warning and continues. See [Kernel Module Requirements](captive-portal#kernel-module-requirements) for persistence and troubleshooting.
 
+**Ubuntu 26.04 and later:** the `apparmor` package confines `/usr/bin/wg-quick` and `/usr/bin/wg`, and this applies to containers too, since they share the host's AppArmor policy. The agent's Docker image installs these tools in `/usr/local/bin`, so the profiles don't touch it (older images fail with `wg-quick: line 11: /usr/bin/readlink: Permission denied`). With the agent installed directly on the host, the profiles allow WireGuard configs under `/etc/wireguard` only: keep the default `WG_CONFIG_PATH`, or allow your path in `/etc/apparmor.d/local/wg-quick` and `/etc/apparmor.d/local/wg`.
+
 ## Logging
 
 The agent uses [zerolog](https://github.com/rs/zerolog) for structured logging. Both the level and format are configurable via CLI flag or environment variable — the flag takes precedence.

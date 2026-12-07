@@ -209,6 +209,8 @@ export NAT_INTERFACES=ens6
 
 L'agent appelle `modprobe nf_conntrack` automatiquement au démarrage (et `nft_compat` sur les systèmes `iptables-nft`). Ces modules sont inclus avec le kernel sur toutes les distributions grand public et ne nécessitent pas d'installation manuelle. Si l'un d'eux est indisponible, l'agent journalise un avertissement et continue.
 
+**Ubuntu 26.04 et suivantes :** le paquet `apparmor` confine `/usr/bin/wg-quick` et `/usr/bin/wg`, y compris dans les conteneurs, qui partagent la politique AppArmor de l'hôte. L'image Docker de l'agent installe ces outils dans `/usr/local/bin`, que ces profils ne visent pas (les images plus anciennes échouent avec `wg-quick: line 11: /usr/bin/readlink: Permission denied`). Avec l'agent installé directement sur l'hôte, les profils n'autorisent que les configurations WireGuard sous `/etc/wireguard` : garder le `WG_CONFIG_PATH` par défaut, ou autoriser votre chemin dans `/etc/apparmor.d/local/wg-quick` et `/etc/apparmor.d/local/wg`.
+
 ## Journalisation
 
 L'agent utilise [zerolog](https://github.com/rs/zerolog) pour la journalisation structurée. Le niveau et le format sont tous deux configurables via un flag CLI ou une variable d'environnement — le flag a la priorité.
