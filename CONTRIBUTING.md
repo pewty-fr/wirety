@@ -172,6 +172,8 @@ Releases are managed by project maintainers using release-please:
 - Automated CHANGELOG generation
 - Tagged releases with GitHub releases
 - Container images published to registry
+- A component gets a release pull request once a `feat` or `fix` commit touches it; `chore`, `test` or `ci` commits do not trigger one. Dependabot commits the updates that ship (server, agent and front dependencies, and their base images) as `fix(deps)`, the others as `chore(deps)`.
+- Release pull requests are rebased on `main` at every push. To run release-please by hand: Actions → Release Please → Run workflow.
 
 ## Community Guidelines
 

@@ -7,6 +7,10 @@ on:  # yamllint disable-line rule:truthy
   push:
     branches:
       - main
+  # By hand: Actions → Release Please → Run workflow. It works on main whatever
+  # branch it is started from. Release pull requests are rebased on main at
+  # every run ("always-update" in release-please-config.json).
+  workflow_dispatch:
 permissions:
   id-token: write
   contents: read
