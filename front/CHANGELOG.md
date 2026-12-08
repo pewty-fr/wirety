@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.1](https://github.com/pewty-fr/wirety/compare/wirety-front/v3.2.0...wirety-front/v3.2.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** bump @tanstack/react-query from 5.106.1 to 5.108.5 in /front ([#502](https://github.com/pewty-fr/wirety/issues/502)) ([adc8576](https://github.com/pewty-fr/wirety/commit/adc85768fc2209a8231d8a485a306dcc5f5c3ec6))
+
 ## [3.2.0](https://github.com/pewty-fr/wirety/compare/wirety-front/v3.1.5...wirety-front/v3.2.0) (2026-10-26)
 
 
