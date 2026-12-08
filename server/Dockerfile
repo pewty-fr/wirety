@@ -17,7 +17,7 @@ COPY . .
 
 RUN CGO_ENABLED=0 go build -ldflags="-w -s -X main.version=${VERSION}" -o wirety-server ./cmd/main.go
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates && rm -rf /var/cache/apk/*
 
