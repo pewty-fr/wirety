@@ -4,6 +4,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { AppProviders, AppRoutes } from '../App';
 import { ThemeProvider } from '../contexts/ThemeContext';
+import { trackQueryClient } from './inFlight';
 
 /**
  * Renders the whole application at `path`, logged in as the fake API's
@@ -16,6 +17,7 @@ export function renderApp(path = '/dashboard', { captivePortalAlert = false } = 
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 0, gcTime: Infinity }, mutations: { retry: false } },
   });
+  trackQueryClient(queryClient);
   const user = userEvent.setup();
   const utils = render(
     <ThemeProvider>

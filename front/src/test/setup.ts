@@ -3,18 +3,24 @@ import { cleanup } from '@testing-library/react';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import { handlers, resetDb } from './fakeApi';
+import { settleRequests, trackRequests } from './inFlight';
 
 export const server = setupServer(...handlers);
+trackRequests(server);
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 beforeEach(() => resetDb());
-afterEach(() => {
+afterEach(async () => {
+  await settleRequests();
   cleanup();
   server.resetHandlers();
   window.localStorage.clear();
   window.sessionStorage.clear();
 });
-afterAll(() => server.close());
+afterAll(async () => {
+  await settleRequests();
+  server.close();
+});
 
 // jsdom lacks these browser APIs, used by Headless UI and the theme.
 window.matchMedia ??= ((query: string) => ({
