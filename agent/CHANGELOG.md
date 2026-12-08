@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.1](https://github.com/pewty-fr/wirety/compare/wirety-agent/v3.2.0...wirety-agent/v3.2.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* captive portal invalid token ([#455](https://github.com/pewty-fr/wirety/issues/455)) ([27d1411](https://github.com/pewty-fr/wirety/commit/27d14117110d0b8a5f90ab645cce1215a6208f24))
+* e2e tests ([#479](https://github.com/pewty-fr/wirety/issues/479)) ([b6a378e](https://github.com/pewty-fr/wirety/commit/b6a378e282cf9495fb764aabb7e6087a8ad21c6f))
+
 ## [3.2.0](https://github.com/pewty-fr/wirety/compare/wirety-agent/v3.1.3...wirety-agent/v3.2.0) (2026-10-26)
 
 
