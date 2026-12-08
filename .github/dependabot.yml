@@ -152,6 +152,13 @@ updates:
     commit-message:
       prefix: "chore(deps)"
       include: "scope"
+    ignore:
+      # A refresh_token grant deadlocks Dex's /token endpoint (SQLite and
+      # in-memory storage): sessions can no longer refresh and every later
+      # sign-in hangs. https://github.com/dexidp/dex/issues/5017 — remove once
+      # a release with the fix (dexidp/dex#4991) is out.
+      - dependency-name: "dexidp/dex"
+        versions: ["v2.46.0", "v2.46.1"]
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
