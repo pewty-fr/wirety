@@ -297,6 +297,14 @@ func TestAttackScenarios(t *testing.T) {
 		mustExec(ctx, t, victim, "wg-quick", "up", "wg0")
 		requireHTTPEventually(ctx, t, victim, svcURL, "200")
 		mustExec(ctx, t, attacker, "wg-quick", "up", "wg0")
+		// The attacker goes offline when this scenario ends. Left online, it
+		// would come back through the jump peer as soon as the owner signs in
+		// again (signing in lifts the denylist on the owner's peer), and hold
+		// the owner out in the next scenario until it is denylisted again.
+		defer func() {
+			_, _, _ = execInContainer(ctx, attacker, "pkill", "-f", "ping -i 1 "+jumpWgIP)
+			mustExec(ctx, t, attacker, "wg-quick", "down", "wg0")
+		}()
 		// Both devices keep talking to the jump, as two live devices would.
 		for _, c := range []testcontainers.Container{victim, attacker} {
 			mustExec(ctx, t, c, "sh", "-c", "ping -i 1 "+jumpWgIP+" >/dev/null 2>&1 &")
