@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { ArrowRightEndOnRectangleIcon } from '@heroicons/react/20/solid';
 import { XCircleIcon } from '@heroicons/react/24/outline';
 import { useAuth } from '../../contexts/AuthContext';
-import { claimAutoReauth } from '../../auth/reauth';
+import { claimAutoReauth, manualSignInRequired, rememberReturnPath } from '../../auth/reauth';
 import { Alert, Button, Card, PasswordInput, Spinner, TextInput } from '../../components/ui';
 import AuthShell, { StatusIcon } from './AuthShell';
 
@@ -18,23 +18,39 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const passwordRef = useRef<HTMLInputElement>(null);
 
-  const sessionExpired = new URLSearchParams(window.location.search).get('session_expired') === '1';
+  const params = new URLSearchParams(window.location.search);
+  const sessionExpired = params.get('session_expired') === '1';
+  // In the middle of the OAuth callback.
+  const hasAuthCode = params.has('code');
+  // The identity provider sent the user back without signing them in.
+  const providerError = params.has('error');
 
-  // Check if we're in the middle of OAuth callback
-  const hasAuthCode = new URLSearchParams(window.location.search).has('code');
-
-  // When the session expired and SSO is the only way in, sign the user back in
-  // automatically: with the identity provider's session still alive the round
-  // trip needs no interaction, so the dashboard keeps running (and keeps
-  // showing captive-portal alerts) instead of stopping here.
+  // With SSO there is nothing to fill in here: go straight to the identity
+  // provider, and back to this page once signed in. When its session is still
+  // alive (e.g. Wirety's session expired) the round trip needs no interaction,
+  // so the dashboard keeps running (and keeps showing captive-portal alerts).
+  // The button stays for when going there on its own would not help: after
+  // signing out, after a failed sign-in, or when the user comes back from the
+  // provider without signing in.
   const ssoOnly = !!authConfig?.enabled && !authConfig.simple_auth;
-  const [autoReauth, setAutoReauth] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
   useEffect(() => {
-    if (sessionExpired && ssoOnly && !isLoading && !hasAuthCode && !oauthError && claimAutoReauth()) {
-      setAutoReauth(true);
+    if (ssoOnly && !isLoading && !hasAuthCode && !providerError && !oauthError && !manualSignInRequired() && claimAutoReauth()) {
+      setRedirecting(true);
+      rememberReturnPath();
       login();
     }
-  }, [sessionExpired, ssoOnly, isLoading, hasAuthCode, oauthError, login]);
+  }, [ssoOnly, isLoading, hasAuthCode, providerError, oauthError, login]);
+
+  // Back from the identity provider through the browser's history, the page
+  // can be restored as it was left, redirecting: show the sign-in page instead.
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setRedirecting(false);
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, []);
 
   const handleSimpleLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -83,14 +99,20 @@ export default function LoginPage() {
     );
   }
 
-  // OAuth callback in progress, session check, or automatic re-authentication.
-  if (isLoading || hasAuthCode || autoReauth) {
+  // OAuth callback in progress, session check, or on the way to the identity provider.
+  if (isLoading || hasAuthCode || redirecting) {
     return (
       <AuthShell>
         <div role="status" className="flex flex-col items-center gap-3 py-6 text-center">
           <Spinner className="size-6 text-primary-500" />
           <p className="text-sm font-medium text-ink">
-            {hasAuthCode ? 'Completing sign-in…' : autoReauth ? 'Session expired — signing you back in…' : 'Loading…'}
+            {hasAuthCode
+              ? 'Completing sign-in…'
+              : redirecting
+                ? sessionExpired
+                  ? 'Session expired — signing you back in…'
+                  : 'Redirecting to your organization’s sign-in…'
+                : 'Loading…'}
           </p>
           <p className="text-xs text-ink-muted">Please wait</p>
         </div>

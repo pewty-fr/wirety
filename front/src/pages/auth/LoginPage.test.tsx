@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../test/setup';
@@ -138,15 +138,64 @@ describe('Login', () => {
   });
 
   describe('with SSO', () => {
-    it('sends the browser to the identity provider', async () => {
+    it('goes straight to the identity provider, then back to the page', async () => {
       signedOut(sso);
+      visit('/peers');
+      renderApp('/peers');
+
+      expect(await screen.findByText('Redirecting to your organization’s sign-in…')).toBeInTheDocument();
+      // login() stored the anti-CSRF state it sends to the identity provider.
+      expect(sessionStorage.getItem('oauth_state')).toMatch(/^[0-9a-f]{64}$/);
+      expect(sessionStorage.getItem('auth_return_to')).toBe('/peers');
+      expect(screen.queryByRole('button', { name: 'Sign in with SSO' })).not.toBeInTheDocument();
+    });
+
+    it('offers the button when the user came back without signing in', async () => {
+      signedOut(sso);
+      // An automatic attempt just ran: the user came back with the back button.
+      sessionStorage.setItem('auth_auto_reauth_at', String(Date.now()));
       const { user } = renderApp('/dashboard');
 
       await user.click(await screen.findByRole('button', { name: 'Sign in with SSO' }));
 
-      // login() stored the anti-CSRF state it sends to the identity provider.
       expect(sessionStorage.getItem('oauth_state')).toMatch(/^[0-9a-f]{64}$/);
       expect(screen.queryByLabelText(/^Password/)).not.toBeInTheDocument();
+    });
+
+    it('offers the button when the browser restores the page from its history', async () => {
+      signedOut(sso);
+      renderApp('/dashboard');
+      expect(await screen.findByText('Redirecting to your organization’s sign-in…')).toBeInTheDocument();
+
+      const pageshow = new Event('pageshow');
+      Object.defineProperty(pageshow, 'persisted', { value: true });
+      fireEvent(window, pageshow);
+
+      expect(await screen.findByRole('button', { name: 'Sign in with SSO' })).toBeInTheDocument();
+    });
+
+    it('stays on the sign-in page after signing out, even after a reload', async () => {
+      db.authConfig = sso;
+      const { user, unmount } = renderApp('/profile');
+
+      await user.click(await screen.findByRole('button', { name: 'Sign out' }));
+
+      // The identity provider would sign the user straight back in.
+      expect(await screen.findByRole('button', { name: 'Sign in with SSO' })).toBeInTheDocument();
+      expect(sessionStorage.getItem('oauth_state')).toBeNull();
+      unmount();
+      renderApp('/dashboard');
+      expect(await screen.findByRole('button', { name: 'Sign in with SSO' })).toBeInTheDocument();
+      expect(sessionStorage.getItem('oauth_state')).toBeNull();
+    });
+
+    it('stays on the sign-in page when the identity provider sends back an error', async () => {
+      signedOut(sso);
+      visit('/?error=access_denied&state=state-1');
+      renderApp('/dashboard');
+
+      expect(await screen.findByRole('button', { name: 'Sign in with SSO' })).toBeInTheDocument();
+      expect(sessionStorage.getItem('oauth_state')).toBeNull();
     });
 
     it('signs the user back in automatically when the session expired', async () => {
@@ -181,12 +230,16 @@ describe('Login', () => {
         }),
       );
       sessionStorage.setItem('oauth_state', 'state-1');
+      // Signed out earlier in this tab.
+      sessionStorage.setItem('auth_manual_sign_in', '1');
       visit('/?code=code-1&state=state-1');
       renderApp('/dashboard');
 
       expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
       expect(exchanges).toEqual([{ code: 'code-1', redirect_uri: 'http://localhost:5173/' }]);
       expect(window.location.search).toBe('');
+      // Signed in: when the session ends, the sign-in page goes to the identity provider again.
+      expect(sessionStorage.getItem('auth_manual_sign_in')).toBeNull();
     });
 
     it('shows why the callback failed, then goes back to the sign-in page', async () => {

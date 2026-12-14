@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { takeReturnPath } from '../auth/reauth';
+import { allowAutomaticSignIn, requireManualSignIn, takeReturnPath } from '../auth/reauth';
 
 export interface User {
   id: string;
@@ -112,11 +112,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (body) message = body;
           }
           console.error('Session creation failed:', response.status, body);
+          requireManualSignIn();
           setOauthError(message);
           setIsLoading(false);
         }
       } catch (error) {
         console.error('OAuth callback error:', error);
+        requireManualSignIn();
         setOauthError(error instanceof Error ? error.message : 'Unexpected error during sign-in');
         setIsLoading(false);
       }
@@ -136,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!expectedState || returnedState !== expectedState) {
         console.error('OAuth callback rejected: state mismatch (possible CSRF or stale callback)');
         window.history.replaceState({}, document.title, window.location.pathname);
+        requireManualSignIn();
         setOauthError('Sign-in could not be verified (state mismatch). Please try logging in again.');
         setIsLoading(false);
         return;
@@ -166,6 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (response.ok) {
         const userData = await response.json();
+        allowAutomaticSignIn();
         setUser(userData);
       } else {
         setUser(null);
@@ -246,6 +250,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       console.error('Failed to invalidate session:', error);
     }
 
+    // Before the sign-in page shows: it must not send the browser straight
+    // back to the identity provider, which would sign the user in again.
+    requireManualSignIn();
     setUser(null);
 
     if (authConfig && authConfig.enabled && authConfig.end_session_endpoint) {

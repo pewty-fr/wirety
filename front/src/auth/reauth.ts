@@ -1,16 +1,18 @@
-// Helpers for transparently re-authenticating after the session expires.
+// Helpers for sending the browser to the identity provider without a click.
 //
-// When the server session is gone but the identity provider's own session is
-// still alive, sending the browser back through the OIDC redirect signs the
-// user in again without any prompt. The dashboard then keeps running (and
-// keeps showing captive-portal alerts) instead of stopping on the sign-in page.
+// With SSO, the sign-in page goes straight to the identity provider: there is
+// nothing to fill in on Wirety's side. When the provider's own session is still
+// alive (e.g. after Wirety's session expired), the round trip needs no
+// interaction either, so the dashboard keeps running (and keeps showing
+// captive-portal alerts) instead of stopping on the sign-in page.
 
 const RETURN_PATH_KEY = 'auth_return_to';
 const AUTO_REAUTH_AT_KEY = 'auth_auto_reauth_at';
+const MANUAL_SIGN_IN_KEY = 'auth_manual_sign_in';
 
-// At most one automatic attempt per window: if the identity provider cannot
-// sign the user in silently (session gone, error), the next expiry shows the
-// sign-in page instead of looping through redirects.
+// At most one automatic attempt per window: if the user comes back without
+// signing in (back button, provider error), the sign-in page shows instead of
+// looping through redirects.
 const AUTO_REAUTH_WINDOW_MS = 60_000;
 
 /** Remembers the current page so the sign-in flow can bring the user back to it. */
@@ -37,4 +39,22 @@ export function claimAutoReauth(): boolean {
   }
   sessionStorage.setItem(AUTO_REAUTH_AT_KEY, String(Date.now()));
   return true;
+}
+
+/**
+ * Keeps the sign-in page from going to the identity provider on its own until
+ * the user is signed in again: after signing out (the provider would sign the
+ * user straight back in) or after a failed sign-in (it would fail again).
+ */
+export function requireManualSignIn(): void {
+  sessionStorage.setItem(MANUAL_SIGN_IN_KEY, '1');
+}
+
+export function manualSignInRequired(): boolean {
+  return sessionStorage.getItem(MANUAL_SIGN_IN_KEY) === '1';
+}
+
+/** The user is signed in: the next time the session ends, sign in again on its own. */
+export function allowAutomaticSignIn(): void {
+  sessionStorage.removeItem(MANUAL_SIGN_IN_KEY);
 }
