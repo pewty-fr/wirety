@@ -131,6 +131,11 @@ func (s *Service) DeleteGroup(ctx context.Context, networkID, groupID string) er
 		return fmt.Errorf("failed to delete group: %w", err)
 	}
 
+	// The group's policies and routes no longer apply to its members
+	if s.wsNotifier != nil {
+		s.wsNotifier.NotifyNetworkPeers(networkID)
+	}
+
 	return nil
 }
 
@@ -189,8 +194,9 @@ func (s *Service) AddPeerToGroup(ctx context.Context, networkID, groupID, peerID
 		return fmt.Errorf("failed to add peer to group: %w", err)
 	}
 
-	// Trigger config regeneration for the peer
-	if s.wsNotifier != nil && peer.UseAgent {
+	// The group's policies and routes now apply to the peer: its agent and
+	// the jump peers' firewalls need the change, even for a peer without agent
+	if s.wsNotifier != nil {
 		s.wsNotifier.NotifyNetworkPeers(networkID)
 	}
 
@@ -200,7 +206,7 @@ func (s *Service) AddPeerToGroup(ctx context.Context, networkID, groupID, peerID
 // RemovePeerFromGroup removes a peer from a group with validation
 func (s *Service) RemovePeerFromGroup(ctx context.Context, networkID, groupID, peerID string) error {
 	// Verify peer exists
-	peer, err := s.peerRepo.GetPeer(ctx, networkID, peerID)
+	_, err := s.peerRepo.GetPeer(ctx, networkID, peerID)
 	if err != nil {
 		return fmt.Errorf("peer not found: %w", err)
 	}
@@ -216,8 +222,9 @@ func (s *Service) RemovePeerFromGroup(ctx context.Context, networkID, groupID, p
 		return fmt.Errorf("failed to remove peer from group: %w", err)
 	}
 
-	// Trigger config regeneration for the peer
-	if s.wsNotifier != nil && peer.UseAgent {
+	// The group's policies and routes no longer apply to the peer: its agent
+	// and the jump peers' firewalls need the change, even for a peer without agent
+	if s.wsNotifier != nil {
 		s.wsNotifier.NotifyNetworkPeers(networkID)
 	}
 

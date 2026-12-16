@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	appauth "wirety/internal/application/auth"
+	appgroup "wirety/internal/application/group"
 	"wirety/internal/application/ipam"
 	"wirety/internal/application/network"
+	approute "wirety/internal/application/route"
 	"wirety/internal/adapters/api/middleware"
 	"wirety/internal/config"
 	"wirety/internal/domain/auth"
@@ -112,6 +114,17 @@ func NewHandler(service *network.Service, ipamService *ipam.Service, authService
 
 	service.SetWebSocketNotifier(wsManager)
 	service.SetWebSocketConnectionChecker(wsManager)
+	// Group, policy and route changes must reach the agents right away, not
+	// at the jump peer's next heartbeat.
+	if s, ok := groupService.(*appgroup.Service); ok {
+		s.SetWebSocketNotifier(wsManager)
+	}
+	if a, ok := policyService.(*policyServiceAdapter); ok {
+		a.service.SetWebSocketNotifier(wsManager)
+	}
+	if s, ok := routeService.(*approute.Service); ok {
+		s.SetWebSocketNotifier(wsManager)
+	}
 
 	return &Handler{
 		service:       service,

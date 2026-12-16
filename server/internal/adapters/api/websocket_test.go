@@ -31,12 +31,19 @@ type jumpAgent struct {
 
 func newJumpAgent(t *testing.T) *jumpAgent {
 	t.Helper()
+	return newJumpAgentWith(t, nil, nil, nil)
+}
+
+// newJumpAgentWith also hands the group, policy and route services to the
+// handler, as main does.
+func newJumpAgentWith(t *testing.T, groups GroupService, policies PolicyService, routes RouteService) *jumpAgent {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	ctx := context.Background()
 	users := memory.NewUserRepository()
 	service := appnetwork.NewService(memory.NewRepository(), memory.NewIPAMRepository(ctx), users, nil, nil, nil, nil)
 	authCfg := &config.AuthConfig{}
-	h := NewHandler(service, ipam.NewService(), nil, nil, nil, nil, nil, nil, users, authCfg)
+	h := NewHandler(service, ipam.NewService(), nil, groups, policies, routes, nil, nil, users, authCfg)
 	r := gin.New()
 	h.RegisterRoutes(r, middleware.AuthMiddleware(nil, users, authCfg), middleware.RequireAdmin(), middleware.RequireNetworkAccess())
 	srv := httptest.NewServer(r)
