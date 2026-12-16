@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/testcontainers/testcontainers-go"
 )
 
 // TestE2E stands up the full stack once and runs the scenario as subtests that
@@ -249,6 +251,92 @@ func TestE2E(t *testing.T) {
 			t.Fatalf("denied service answered HTTP %s; policy should drop it", status)
 		}
 	})
+
+	// ==== Subtests 4-5: changes reach the running jump agent ===============
+	// The server pushes a change to the connected agents when it is made.
+	// Without that push the jump only applies it when something else pushes
+	// its configuration: its next heartbeat (every 30 s), or a reconnection.
+	// Each change is undone right after it shows up, so a heartbeat that
+	// happens to follow a change cannot also cover the next one.
+	allowSvc := []string{"-s " + regPeerIP + "/32", "-d " + svcCIDR, "-j ACCEPT"}
+	allowDenied := []string{"-s " + regPeerIP + "/32", "-d " + deniedIP + "/32", "-j ACCEPT"}
+
+	t.Run("policy_change_pushed", func(t *testing.T) {
+		// The agent has applied the configuration it got when it connected.
+		requireRuleEventually(ctx, t, jump, "WIRETY_POLICY", allowSvc...)
+
+		var ruleID string
+		requirePolicyChangePushed(ctx, t, jump, "rule added", func() (err error) {
+			ruleID, err = st.admin.addRuleToPolicy(ctx, net.ID, pol.ID, policyRule{
+				Direction: "output", Action: "allow", TargetType: "cidr", Target: deniedIP + "/32",
+			})
+			return err
+		}, true, allowDenied...)
+		requirePolicyChangePushed(ctx, t, jump, "rule removed", func() error {
+			return st.admin.removeRuleFromPolicy(ctx, net.ID, pol.ID, ruleID)
+		}, false, allowDenied...)
+	})
+
+	// peer-a runs no agent: only the jump applies its groups' policies.
+	t.Run("group_changes_pushed", func(t *testing.T) {
+		requireRuleEventually(ctx, t, jump, "WIRETY_POLICY", allowSvc...)
+
+		requirePolicyChangePushed(ctx, t, jump, "peer removed from its group", func() error {
+			return st.admin.removePeerFromGroup(ctx, net.ID, grp.ID, regPeer.ID)
+		}, false, allowSvc...)
+		requirePolicyChangePushed(ctx, t, jump, "peer added back to its group", func() error {
+			return st.admin.addPeerToGroup(ctx, net.ID, grp.ID, regPeer.ID)
+		}, true, allowSvc...)
+
+		// A second group opens the denied service to peer-a until it is deleted.
+		tmp, err := st.admin.createGroup(ctx, net.ID, "temporary")
+		if err != nil {
+			t.Fatalf("create group: %v", err)
+		}
+		tmpPol, err := st.admin.createPolicy(ctx, net.ID, createPolicyReq{
+			Name:  "allow-denied",
+			Rules: []policyRule{{Direction: "output", Action: "allow", TargetType: "cidr", Target: deniedIP + "/32"}},
+		})
+		if err != nil {
+			t.Fatalf("create policy: %v", err)
+		}
+		if err := st.admin.addPeerToGroup(ctx, net.ID, tmp.ID, regPeer.ID); err != nil {
+			t.Fatalf("add peer to group: %v", err)
+		}
+		requirePolicyChangePushed(ctx, t, jump, "policy attached to a second group", func() error {
+			return st.admin.attachPolicyToGroup(ctx, net.ID, tmp.ID, tmpPol.ID)
+		}, true, allowDenied...)
+		requirePolicyChangePushed(ctx, t, jump, "second group deleted", func() error {
+			return st.admin.deleteGroup(ctx, net.ID, tmp.ID)
+		}, false, allowDenied...)
+	})
+}
+
+// pushTimeout bounds how long a change made while the jump agent is connected
+// may take to reach its iptables: well under the jump's 30 s heartbeat.
+const pushTimeout = 10 * time.Second
+
+// requirePolicyChangePushed makes a change, then requires the jump's
+// WIRETY_POLICY to have (present) or no longer have a rule matching every
+// fragment within pushTimeout.
+func requirePolicyChangePushed(ctx context.Context, t *testing.T, jump testcontainers.Container,
+	name string, change func() error, present bool, fragments ...string) {
+	t.Helper()
+	start := time.Now()
+	if err := change(); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	eventually(t, pushTimeout, 250*time.Millisecond, func() error {
+		dump, err := dumpChain(ctx, jump, "WIRETY_POLICY")
+		if err != nil {
+			return err
+		}
+		if hasRule(dump, fragments...) != present {
+			return fmt.Errorf("%s: want a rule matching %q: %v, in:\n%s", name, fragments, present, dump)
+		}
+		return nil
+	})
+	t.Logf("%s: applied after %s", name, time.Since(start).Round(time.Millisecond))
 }
 
 // captiveProbeHost is an OS captive-portal probe hostname the agent's DNS

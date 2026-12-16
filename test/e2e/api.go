@@ -230,6 +230,14 @@ func (c *apiClient) addPeerToGroup(ctx context.Context, networkID, groupID, peer
 	return c.do(ctx, http.MethodPost, "/networks/"+networkID+"/groups/"+groupID+"/peers/"+peerID, nil, nil)
 }
 
+func (c *apiClient) removePeerFromGroup(ctx context.Context, networkID, groupID, peerID string) error {
+	return c.do(ctx, http.MethodDelete, "/networks/"+networkID+"/groups/"+groupID+"/peers/"+peerID, nil, nil)
+}
+
+func (c *apiClient) deleteGroup(ctx context.Context, networkID, groupID string) error {
+	return c.do(ctx, http.MethodDelete, "/networks/"+networkID+"/groups/"+groupID, nil, nil)
+}
+
 // createPolicyReq mirrors domain.PolicyCreateRequest.
 type createPolicyReq struct {
 	Name  string       `json:"name"`
@@ -240,6 +248,19 @@ func (c *apiClient) createPolicy(ctx context.Context, networkID string, req crea
 	var out policy
 	err := c.do(ctx, http.MethodPost, "/networks/"+networkID+"/policies", req, &out)
 	return out, err
+}
+
+// addRuleToPolicy adds a rule to a policy and returns its ID.
+func (c *apiClient) addRuleToPolicy(ctx context.Context, networkID, policyID string, rule policyRule) (string, error) {
+	var out struct {
+		ID string `json:"id"`
+	}
+	err := c.do(ctx, http.MethodPost, "/networks/"+networkID+"/policies/"+policyID+"/rules", rule, &out)
+	return out.ID, err
+}
+
+func (c *apiClient) removeRuleFromPolicy(ctx context.Context, networkID, policyID, ruleID string) error {
+	return c.do(ctx, http.MethodDelete, "/networks/"+networkID+"/policies/"+policyID+"/rules/"+ruleID, nil, nil)
 }
 
 func (c *apiClient) attachPolicyToGroup(ctx context.Context, networkID, groupID, policyID string) error {
