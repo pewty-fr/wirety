@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.3.0](https://github.com/pewty-fr/wirety/compare/wirety-front/v3.2.1...wirety-front/v3.3.0) (2026-12-16)
+
+
+### Features
+
+* **front:** go straight to the SSO sign-in page ([2ad2d5c](https://github.com/pewty-fr/wirety/commit/2ad2d5c547216e3b905e6f7dd9edf08b7e3d6918))
+
+
+### Bug Fixes
+
+* **deps:** bump @fontsource-variable/inter from 5.3.0 to 5.3.1 in /front ([#514](https://github.com/pewty-fr/wirety/issues/514)) ([da2b894](https://github.com/pewty-fr/wirety/commit/da2b894b06364abf7dcb2c3b5ab02d994ddcf441))
+* **deps:** bump @fontsource-variable/jetbrains-mono in /front ([#513](https://github.com/pewty-fr/wirety/issues/513)) ([ff677a1](https://github.com/pewty-fr/wirety/commit/ff677a14ca31958c37d0fcd1413086fc9ac37115))
+* **deps:** bump @tanstack/react-query from 5.108.5 to 5.108.7 in /front ([#512](https://github.com/pewty-fr/wirety/issues/512)) ([487a326](https://github.com/pewty-fr/wirety/commit/487a32617448710834a0a4da0c8df38ac881ca5f))
+* **deps:** bump postcss from 8.5.34 to 8.5.35 in /front ([#509](https://github.com/pewty-fr/wirety/issues/509)) ([10f9369](https://github.com/pewty-fr/wirety/commit/10f93695438e5e09fa2e883988f1f9b079fe8bb0))
+
 ## [3.2.1](https://github.com/pewty-fr/wirety/compare/wirety-front/v3.2.0...wirety-front/v3.2.1) (2026-12-08)
 
 
