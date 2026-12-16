@@ -127,7 +127,7 @@ Les requêtes AAAA pour tous les domaines de sonde retournent NODATA pour forcer
 
 #### Résolution des domaines VPN internes
 
-Les requêtes DNS pour les **noms de domaine VPN internes** (hostnames de peers, FQDNs de routes) sont toujours résolues vers la **vraie IP** de la ressource — la même réponse pour les peers authentifiés et non authentifiés. Le DNS n'est **pas** la frontière de contrôle d'accès ; c'est l'iptables du jump peer. Un peer non authentifié qui apprend la vraie IP ne peut toujours pas atteindre la ressource :
+Les requêtes DNS pour les **noms de domaine VPN internes** (hostnames de peers, FQDNs de routes, et les [enregistrements DNS](./guides/user.md#enregistrements-dns-de-tout-type-dans-toute-zone) du réseau, dans toute zone) sont toujours résolues vers la **vraie IP** de la ressource — la même réponse pour les peers authentifiés et non authentifiés. Le DNS n'est **pas** la frontière de contrôle d'accès ; c'est l'iptables du jump peer. Un peer non authentifié qui apprend la vraie IP ne peut toujours pas atteindre la ressource :
 
 - **HTTPS** (`:443`) → routé → la chaîne `WIRETY_JUMP` la rejette par un TCP reset. La connexion échoue immédiatement, sans aucun certificat impliqué — il n'y a donc jamais d'erreur HSTS, même pour les applications HTTPS-only.
 - **HTTP** (`:80`) → routé → une règle DNAT `PREROUTING` (nat) la redirige vers le portail captif local, qui sert la `302` vers la page d'authentification.

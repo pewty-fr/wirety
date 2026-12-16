@@ -208,6 +208,38 @@ export interface DNSMapping {
   updated_at: string;
 }
 
+/**
+ * A DNS record of any type, in any zone, that the jump peers answer in place
+ * of the public DNS. Unlike a DNSMapping, it is not tied to a route.
+ */
+export interface DNSRecord {
+  id: string;
+  network_id: string;
+  /** The zone, without a trailing dot; empty for the network's own zone. */
+  zone: string;
+  /** Relative to the zone: "@" is the zone itself, "*" or "*.x" a wildcard. */
+  name: string;
+  /** e.g. "A", "CNAME", "TXT", "TYPE65534". */
+  type: string;
+  /** The record data in zone file format, as the jump peers serve it: names in it are absolute. */
+  value: string;
+  ttl: number;
+  /** The name peers query. */
+  fqdn: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Creates a DNS record, or replaces every field of one. */
+export interface DNSRecordInput {
+  zone?: string;
+  name: string;
+  type: string;
+  value: string;
+  /** Seconds; omitted for the default (60). */
+  ttl?: number;
+}
+
 export interface APIToken {
   id: string;
   name: string;

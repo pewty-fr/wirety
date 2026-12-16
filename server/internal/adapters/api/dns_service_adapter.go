@@ -58,8 +58,41 @@ func (a *DNSServiceAdapter) GetNetworkDNSRecords(ctx context.Context, networkID 
 			IPv6Address: record.IPv6Address,
 			FQDN:        record.FQDN,
 			Type:        record.Type,
+			RecordType:  record.RecordType,
+			Value:       record.Value,
+			TTL:         record.TTL,
 		}
 	}
 
 	return apiRecords, nil
+}
+
+// SetWebSocketNotifier makes DNS changes reach the connected agents.
+func (a *DNSServiceAdapter) SetWebSocketNotifier(notifier *WebSocketManager) {
+	a.service.SetWebSocketNotifier(notifier)
+}
+
+// ListZoneRecords lists the DNS records of any type of a network
+func (a *DNSServiceAdapter) ListZoneRecords(ctx context.Context, networkID string) ([]*network.DNSRecord, error) {
+	return a.service.ListDNSRecords(ctx, networkID)
+}
+
+// GetZoneRecord returns a DNS record of any type of a network
+func (a *DNSServiceAdapter) GetZoneRecord(ctx context.Context, networkID, recordID string) (*network.DNSRecord, error) {
+	return a.service.GetDNSRecord(ctx, networkID, recordID)
+}
+
+// CreateZoneRecord declares a DNS record of any type in a network
+func (a *DNSServiceAdapter) CreateZoneRecord(ctx context.Context, networkID string, req *network.DNSRecordRequest) (*network.DNSRecord, error) {
+	return a.service.CreateDNSRecord(ctx, networkID, req)
+}
+
+// UpdateZoneRecord replaces a DNS record of any type of a network
+func (a *DNSServiceAdapter) UpdateZoneRecord(ctx context.Context, networkID, recordID string, req *network.DNSRecordRequest) (*network.DNSRecord, error) {
+	return a.service.UpdateDNSRecord(ctx, networkID, recordID, req)
+}
+
+// DeleteZoneRecord deletes a DNS record of any type of a network
+func (a *DNSServiceAdapter) DeleteZoneRecord(ctx context.Context, networkID, recordID string) error {
+	return a.service.DeleteDNSRecord(ctx, networkID, recordID)
 }

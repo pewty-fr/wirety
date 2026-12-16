@@ -59,6 +59,27 @@ func (d *DNSMapping) GetFQDN(network *Network) string {
 	return fmt.Sprintf("%s.%s.%s", d.Name, network.Name, suffix)
 }
 
+// ServedFQDN returns the name the jump peers' DNS servers answer this mapping
+// under: <record-name>.<network-name>.<network-domain-suffix>, with the record
+// and network names turned into DNS labels.  Wildcard names keep their "*."
+// prefix, which DNSLabel would turn into a hyphen.
+func (d *DNSMapping) ServedFQDN(network *Network) string {
+	suffix := network.DomainSuffix
+	if suffix == "" {
+		suffix = "internal"
+	}
+	zone := DNSLabel(network.Name) + "." + suffix
+	switch {
+	case d.Name == "*":
+		return "*." + zone
+	case strings.HasPrefix(d.Name, "*."):
+		// The labels after "*." are validated (letters, digits, hyphens).
+		return "*." + strings.ToLower(d.Name[2:]) + "." + zone
+	default:
+		return DNSLabel(d.Name) + "." + zone
+	}
+}
+
 // Validate validates the DNS mapping creation request.  Requires at least one
 // of IPAddress / IPv6Address to be set, with each given address matching its
 // claimed family.

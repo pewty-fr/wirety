@@ -157,6 +157,25 @@ func TestE2E(t *testing.T) {
 		// the portal for unauthenticated peers, to trip the OS "Sign in to
 		// network" prompt.
 		digEventually(ctx, t, jump, jumpWgIP, captiveProbeHost, "A", jumpWgIP)
+
+		// Records of any type, in any zone — here overriding names of a public
+		// zone — declared while the agent is connected: the server pushes them
+		// right away, and the agent answers them in place of the public DNS.
+		for _, rec := range []createDNSRecordReq{
+			{Zone: "example.com", Name: "git", Type: "A", Value: svcIP},
+			{Zone: "example.com", Name: "docs", Type: "CNAME", Value: fqdn},
+			{Zone: "example.com", Name: "_e2e", Type: "TXT", Value: "v=e2e; ok"},
+		} {
+			if _, err := st.admin.createDNSRecord(ctx, net.ID, rec); err != nil {
+				t.Fatalf("create DNS record %s %s: %v", rec.Name, rec.Type, err)
+			}
+		}
+		digEventually(ctx, t, jump, jumpWgIP, "git.example.com", "A", svcIP)
+		// The CNAME is followed to the private-zone name it points to.
+		out = digEventuallyMatch(ctx, t, jump, jumpWgIP, "docs.example.com", "A", "the CNAME then the service address",
+			func(got string) bool { return got == fqdn+".\n"+svcIP })
+		t.Logf("dig docs.example.com @%s => %q", jumpWgIP, out)
+		digEventually(ctx, t, jump, jumpWgIP, "_e2e.example.com", "TXT", `"v=e2e; ok"`)
 	})
 
 	// ==== Subtest 3: captive-portal auth + gated connectivity ==============

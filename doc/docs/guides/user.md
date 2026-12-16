@@ -452,10 +452,10 @@ curl -X POST "$API_URL/networks/$NETWORK_ID/routes/$ROUTE_ID/dns" \
   }'
 ```
 
-**FQDN Format:** `database-server.aws-vpc.aws.internal`
+**FQDN Format:** `database-server.office.internal`
 - `database-server`: The name you specified
-- `aws-vpc`: The route name
-- `aws.internal`: The route's domain suffix
+- `office`: The network name
+- `internal`: The network's domain suffix
 
 ### Listing DNS Mappings
 
@@ -489,6 +489,50 @@ Changes propagate to jump peer DNS servers within 60 seconds.
 curl -X DELETE "$API_URL/networks/$NETWORK_ID/routes/$ROUTE_ID/dns/$DNS_ID" \
   -H "Authorization: Bearer $TOKEN"
 ```
+
+### DNS Records of Any Type, in Any Zone
+
+A DNS mapping gives a name to an address behind a route. A **DNS record** declares any other record — `CNAME`, `MX`, `TXT`, `SRV`, `CAA`… or an address that is not behind a route — in the network's own zone or in **any other zone, public ones included**. Use it to point a public name at its private address inside the VPN (split-horizon DNS), or to add records to the network's zone.
+
+```bash
+# git.example.com resolves to the private address inside the VPN
+curl -X POST "$API_URL/networks/$NETWORK_ID/dns/records" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"zone": "example.com", "name": "git", "type": "A", "value": "10.0.0.5"}'
+
+# An alias of it
+curl -X POST "$API_URL/networks/$NETWORK_ID/dns/records" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"zone": "example.com", "name": "docs", "type": "CNAME", "value": "git.example.com"}'
+
+# A TXT record on the network's own zone (zone left out), kept for an hour
+curl -X POST "$API_URL/networks/$NETWORK_ID/dns/records" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "@", "type": "TXT", "value": "v=spf1 -all", "ttl": 3600}'
+```
+
+The value is written as in a zone file, except for names: write them in full (`git.example.com`, with or without a trailing dot), `@` standing for the record's zone; a name of one label such as `git` is refused. The [API reference](../api-reference.md#dns-records) lists the fields and the errors. In the web interface, **DNS records** lists the mappings and the records together; pick the record type in **New record**, or **Other type…** for one the list does not offer.
+
+#### How peers resolve DNS records
+
+The jump peers' DNS servers answer the records to every peer of the network, before asking the public DNS:
+
+- **Only the declared names are overridden.** Declaring `git.example.com` changes nothing for `www.example.com`, which still comes from the public DNS.
+- **Declared types replace the public ones**, type by type: a name with an `MX` record is answered that `MX`, and its other types (a `TXT`, say) still come from the public DNS.
+- **`A` and `AAAA` go together**: a name declared with an IPv4 address only has no IPv6 address — an `AAAA` query gets an empty answer rather than the public address — so that clients do not connect over IPv6 to the public address.
+- **A `CNAME` is followed**: to another declared name, to a peer or a mapping, or to the public DNS.
+- **A wildcard covers one label.** `*.example.com` answers `a.example.com`, but neither `a.b.example.com` (declare `*.b.example.com` for it) nor `example.com` itself (declare `@`). Unlike a standard DNS server, it does not cover deeper names, since the jump peers cannot know which names the public zone has.
+- **A declared name is never answered by a wildcard**, whatever the type asked: a name declared with a `TXT` record only gets its `A` from the public DNS, not from `*.example.com`. The names of peers and route mappings count as declared names.
+- Peers that have not signed in to the [captive portal](../captive-portal.md) get the same answers: declared names are internal names.
+
+:::caution Signed zones
+A client that validates DNSSEC itself rejects an override of a signed zone. Most operating systems do not validate; some browsers' and resolvers' settings do.
+:::
+
+Records need agents of the same release or later; older agents ignore them. The jump peers answer over UDP: a large answer (many `TXT` records, say) is truncated unless the client sends EDNS, which most do.
 
 ### Testing DNS Resolution
 

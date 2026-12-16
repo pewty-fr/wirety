@@ -19,6 +19,7 @@ type DNSStarterPort interface {
 	Start(addr string) error
 	Update(domain string, peers []dom.DNSPeer)
 	SetUpstreamServers(servers []string) // Set upstream DNS servers for forwarding
+	SetRecords(records []dom.DNSRecord)  // Records of any type, in any zone, answered in place of the upstream servers
 }
 
 // WebSocketClientPort defines capability to connect and receive messages.

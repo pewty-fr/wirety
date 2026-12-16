@@ -38,6 +38,7 @@ type mockDNSStarter struct {
 	domain          string
 	peers           []dom.DNSPeer
 	upstreamServers []string
+	records         []dom.DNSRecord
 	started         bool
 }
 
@@ -54,6 +55,10 @@ func (m *mockDNSStarter) Update(domain string, peers []dom.DNSPeer) {
 
 func (m *mockDNSStarter) SetUpstreamServers(servers []string) {
 	m.upstreamServers = servers
+}
+
+func (m *mockDNSStarter) SetRecords(records []dom.DNSRecord) {
+	m.records = records
 }
 
 // mockWebSocketClient implements WebSocketClientPort for testing

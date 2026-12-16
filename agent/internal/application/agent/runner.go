@@ -898,10 +898,12 @@ func (r *Runner) Start(stop <-chan struct{}) {
 						Strs("upstream_servers", payload.DNS.UpstreamServers).
 						Msg("updating DNS server configuration")
 					r.dnsServer.Update(payload.DNS.Domain, payload.DNS.Peers)
+					r.dnsServer.SetRecords(payload.DNS.Records)
 					audit.Agent(r.peerID, r.networkID).
 						Str("action", "dns.update").
 						Str("domain", payload.DNS.Domain).
 						Int("peer_count", len(payload.DNS.Peers)).
+						Int("record_count", len(payload.DNS.Records)).
 						Msg("audit")
 
 					// Update upstream DNS servers

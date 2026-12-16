@@ -10,6 +10,7 @@ import type { AuthConfig } from '../contexts/AuthContext';
 import type {
   APIToken,
   DNSMapping,
+  DNSRecord,
   Group,
   IPAMAllocation,
   Network,
@@ -40,6 +41,8 @@ interface Db {
   policies: Policy[];
   routes: Route[];
   dns: DNSMapping[];
+  /** DNS records of any type, in any zone. */
+  dnsRecords: DNSRecord[];
   tokens: APIToken[];
   defaults: { default_role: 'administrator' | 'user'; default_authorized_networks: string[] };
 }
@@ -82,6 +85,7 @@ function emptyDb(): Db {
     policies: [],
     routes: [],
     dns: [],
+    dnsRecords: [],
     tokens: [],
     defaults: { default_role: 'user', default_authorized_networks: [] },
   };
@@ -184,6 +188,32 @@ export function seedRoute(networkId: string, over: Partial<Route> = {}): Route {
     ...over,
   };
   db.routes.push(r);
+  return r;
+}
+
+/** The name peers query for a record, as the server works it out. */
+function zoneRecordName(networkId: string, zone: string, name: string): string {
+  const n = db.networks.find((x) => x.id === networkId);
+  const z = zone || `${n?.name ?? 'net'}.${n?.domain_suffix || 'internal'}`;
+  return name === '@' ? z : `${name}.${z}`;
+}
+
+export function seedDNSRecord(networkId: string, over: Partial<DNSRecord> = {}): DNSRecord {
+  const r: DNSRecord = {
+    id: newId('rr'),
+    network_id: networkId,
+    zone: '',
+    name: 'www',
+    type: 'A',
+    value: '10.0.0.1',
+    ttl: 60,
+    fqdn: '',
+    created_at: now(),
+    updated_at: now(),
+    ...over,
+  };
+  r.fqdn = zoneRecordName(networkId, r.zone, r.name);
+  db.dnsRecords.push(r);
   return r;
 }
 
@@ -614,6 +644,43 @@ export const handlers = [
   http.delete(`${API}/networks/:id/routes/:routeId/dns/:dnsId`, async ({ request, params }) => {
     await record(request);
     db.dns = db.dns.filter((d) => d.id !== params.dnsId);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  // DNS records of any type, in any zone
+  http.get(`${API}/networks/:id/dns/records`, ({ params }) =>
+    HttpResponse.json(db.dnsRecords.filter((r) => r.network_id === params.id)),
+  ),
+  http.post(`${API}/networks/:id/dns/records`, async ({ request, params }) => {
+    const body = await record(request);
+    const r = seedDNSRecord(String(params.id), {
+      zone: String(body.zone ?? ''),
+      name: String(body.name),
+      type: String(body.type),
+      value: String(body.value),
+      ttl: Number(body.ttl ?? 60),
+    });
+    return HttpResponse.json(r, { status: 201 });
+  }),
+  http.put(`${API}/networks/:id/dns/records/:recordId`, async ({ request, params }) => {
+    const body = await record(request);
+    const r = db.dnsRecords.find((x) => x.id === params.recordId && x.network_id === params.id);
+    if (!r) return notFound();
+    // Every field is replaced.
+    Object.assign(r, {
+      zone: String(body.zone ?? ''),
+      name: String(body.name),
+      type: String(body.type),
+      value: String(body.value),
+      ttl: Number(body.ttl ?? 60),
+      updated_at: now(),
+    });
+    r.fqdn = zoneRecordName(r.network_id, r.zone, r.name);
+    return HttpResponse.json(r);
+  }),
+  http.delete(`${API}/networks/:id/dns/records/:recordId`, async ({ request, params }) => {
+    await record(request);
+    db.dnsRecords = db.dnsRecords.filter((r) => r.id !== params.recordId);
     return new HttpResponse(null, { status: 204 });
   }),
 

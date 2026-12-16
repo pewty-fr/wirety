@@ -1086,7 +1086,7 @@ Returns `400 Bad Request` with details if attaching would create a circular rout
 
 DNS mappings require `DB_ENABLED=true`. All DNS endpoints are **[admin]** only.
 
-DNS mappings resolve hostnames within a route's CIDR to specific IP addresses. The FQDN format is `<name>.<route_name>.<domain_suffix>`.
+DNS mappings resolve hostnames within a route's CIDR to specific IP addresses. The FQDN format is `<name>.<network_name>.<domain_suffix>`. To declare a record of another type, or a name in another zone, use [DNS Records](#dns-records).
 
 ### List DNS Mappings [admin]
 
@@ -1178,6 +1178,86 @@ Returns all DNS records for a network (both peer-based and route mapping-based).
 |--------|--------|
 | `"peer"` | Peer in the network |
 | `"route"` | DNS mapping attached to a route |
+| `"record"` | [DNS record](#dns-records) of any type: `record_type`, `value` and `ttl` instead of addresses |
+
+---
+
+## DNS Records
+
+DNS records require `DB_ENABLED=true`. All their endpoints are **[admin]** only.
+
+A DNS record declares a name of **any type** (`A`, `AAAA`, `CNAME`, `MX`, `TXT`, `SRV`, `CAA`, `NS`, `PTR`, `HTTPS`, `SVCB`, `SSHFP`, `TLSA`… or `TYPEnnn`) in **any zone**: the network's own zone (`<network_name>.<domain_suffix>`) or any other one, public zones included. The jump peers' DNS servers answer it to every peer of the network in place of the public DNS. See [how peers resolve these names](./guides/user.md#how-peers-resolve-dns-records).
+
+They need agents of the same release or later: older agents ignore them.
+
+### DNS Record object
+
+```json
+{
+  "id": "rr-uuid",
+  "network_id": "net-uuid",
+  "zone": "example.com",
+  "name": "git",
+  "type": "A",
+  "value": "10.0.0.5",
+  "ttl": 300,
+  "fqdn": "git.example.com",
+  "created_at": "2024-01-01T00:00:00Z",
+  "updated_at": "2024-01-01T00:00:00Z"
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `zone` | The zone of the record, e.g. `example.com`. Empty (`""`) for the network's own zone. Stored lowercase, without a trailing dot. |
+| `name` | Relative to the zone, without a trailing dot: `@` for the zone itself, `*` or `*.<labels>` for a wildcard (it covers one label). |
+| `type` | The record type, uppercase. `ANY`, `AXFR`, `IXFR`, `OPT`, `TSIG`, `TKEY` and DNSSEC types (`RRSIG`, `NSEC`, `NSEC3`) cannot be declared. |
+| `value` | The record data in zone-file format, e.g. `10 mail.example.com.` for an `MX`, `0 issue "letsencrypt.org"` for a `CAA`. Unlike in a zone file, names in it are absolute, with or without a trailing dot: `mail.example.com` is stored as `mail.example.com.`. `@` stands for the record's zone. A name of one label without a trailing dot (`mail`) is refused: write it in full (`mail.example.com`), or with its dot (`mail.`) if you do mean a top-level name. A `TXT` value without quotes is quoted for you, so `v=DMARC1; p=none` keeps its `;`. |
+| `ttl` | Seconds, from 1 to 604800 (a week). 60 when left out or `0`. |
+| `fqdn` | The name peers query (read only). |
+
+### List DNS Records [admin]
+
+**`GET /networks/:networkId/dns/records`**
+
+**Response `200`** — array of DNS Record objects.
+
+### Get DNS Record [admin]
+
+**`GET /networks/:networkId/dns/records/:recordId`**
+
+**Response `200`** — DNS Record object.
+
+### Create DNS Record [admin]
+
+**`POST /networks/:networkId/dns/records`**
+
+**Request Body**
+```json
+{
+  "zone": "example.com",
+  "name": "git",
+  "type": "A",
+  "value": "10.0.0.5",
+  "ttl": 300
+}
+```
+
+`name`, `type` and `value` are required; `zone` and `ttl` are optional. **Response `201`** — DNS Record object.
+
+**Errors** — `400` for an invalid field (the message names it), for a `CNAME` on a name that has other records (or another record on a name that has a `CNAME`), and for a `CNAME` on the name of a peer or of an address behind a route; `409` when the same record (name, type and value) already exists.
+
+### Replace DNS Record [admin]
+
+**`PUT /networks/:networkId/dns/records/:recordId`**
+
+Unlike the other `PUT` endpoints, every field is replaced: the body is the same as for creation, and a field left out takes its default (`zone` the network's zone, `ttl` 60). **Response `200`** — DNS Record object.
+
+### Delete DNS Record [admin]
+
+**`DELETE /networks/:networkId/dns/records/:recordId`**
+
+**Response `204 No Content`**
 
 ---
 

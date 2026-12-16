@@ -452,10 +452,10 @@ curl -X POST "$API_URL/networks/$NETWORK_ID/routes/$ROUTE_ID/dns" \
   }'
 ```
 
-**Format FQDN :** `database-server.aws-vpc.aws.internal`
+**Format FQDN :** `database-server.bureau.internal`
 - `database-server`: Le nom que vous avez spécifié
-- `aws-vpc`: Le nom de la route
-- `aws.internal`: Le suffixe de domaine de la route
+- `bureau`: Le nom du réseau
+- `internal`: Le suffixe de domaine du réseau
 
 ### Lister les correspondances DNS
 
@@ -489,6 +489,50 @@ Les changements se propagent aux serveurs DNS des jump peers dans les 60 seconde
 curl -X DELETE "$API_URL/networks/$NETWORK_ID/routes/$ROUTE_ID/dns/$DNS_ID" \
   -H "Authorization: Bearer $TOKEN"
 ```
+
+### Enregistrements DNS de tout type, dans toute zone
+
+Une correspondance DNS donne un nom à une adresse derrière une route. Un **enregistrement DNS** déclare tout autre enregistrement — `CNAME`, `MX`, `TXT`, `SRV`, `CAA`… ou une adresse qui n'est pas derrière une route — dans la zone du réseau ou dans **n'importe quelle autre zone, zones publiques comprises**. Il sert à faire pointer un nom public vers son adresse privée dans le VPN (DNS split-horizon), ou à ajouter des enregistrements à la zone du réseau.
+
+```bash
+# git.example.com résout vers l'adresse privée dans le VPN
+curl -X POST "$API_URL/networks/$NETWORK_ID/dns/records" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"zone": "example.com", "name": "git", "type": "A", "value": "10.0.0.5"}'
+
+# Un alias de ce nom
+curl -X POST "$API_URL/networks/$NETWORK_ID/dns/records" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"zone": "example.com", "name": "docs", "type": "CNAME", "value": "git.example.com"}'
+
+# Un TXT sur la zone du réseau (zone absente), gardé une heure
+curl -X POST "$API_URL/networks/$NETWORK_ID/dns/records" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "@", "type": "TXT", "value": "v=spf1 -all", "ttl": 3600}'
+```
+
+La valeur s'écrit comme dans un fichier de zone, sauf les noms : écrivez-les en entier (`git.example.com`, avec ou sans point final), `@` désignant la zone de l'enregistrement ; un nom d'un seul label comme `git` est refusé. La [référence de l'API](../api-reference.md#enregistrements-dns) liste les champs et les erreurs. Dans l'interface web, **DNS records** liste les correspondances et les enregistrements ensemble ; choisissez le type dans **New record**, ou **Other type…** pour un type que la liste ne propose pas.
+
+#### Comment les peers résolvent les enregistrements DNS
+
+Les serveurs DNS des jump peers répondent les enregistrements à tous les peers du réseau, avant d'interroger le DNS public :
+
+- **Seuls les noms déclarés sont surchargés.** Déclarer `git.example.com` ne change rien pour `www.example.com`, qui vient toujours du DNS public.
+- **Les types déclarés remplacent les types publics**, type par type : un nom avec un enregistrement `MX` reçoit ce `MX`, et ses autres types (un `TXT`, par exemple) viennent toujours du DNS public.
+- **`A` et `AAAA` vont ensemble** : un nom déclaré avec une adresse IPv4 seulement n'a pas d'adresse IPv6 — une requête `AAAA` reçoit une réponse vide plutôt que l'adresse publique — pour que les clients ne se connectent pas en IPv6 à l'adresse publique.
+- **Un `CNAME` est suivi** : vers un autre nom déclaré, vers un peer ou une correspondance, ou vers le DNS public.
+- **Un joker couvre un seul label.** `*.example.com` répond pour `a.example.com`, mais ni pour `a.b.example.com` (déclarez `*.b.example.com` pour cela) ni pour `example.com` lui-même (déclarez `@`). Contrairement à un serveur DNS classique, il ne couvre pas les noms plus profonds, puisque les jump peers ne peuvent pas savoir quels noms la zone publique contient.
+- **Un nom déclaré n'est jamais répondu par un joker**, quel que soit le type demandé : un nom déclaré avec un `TXT` seulement reçoit son `A` du DNS public, pas de `*.example.com`. Les noms des peers et des correspondances de route comptent comme des noms déclarés.
+- Les peers qui ne se sont pas connectés au [portail captif](../captive-portal.md) reçoivent les mêmes réponses : les noms déclarés sont des noms internes.
+
+:::caution Zones signées
+Un client qui valide lui-même DNSSEC rejette la surcharge d'une zone signée. La plupart des systèmes d'exploitation ne valident pas ; certains réglages de navigateurs et de résolveurs le font.
+:::
+
+Les enregistrements nécessitent des agents de la même version ou plus récents ; les agents plus anciens les ignorent. Les jump peers répondent en UDP : une grande réponse (beaucoup d'enregistrements `TXT`, par exemple) est tronquée si le client n'envoie pas EDNS, ce que la plupart font.
 
 ### Tester la résolution DNS
 

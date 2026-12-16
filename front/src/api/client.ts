@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type { AxiosInstance } from 'axios';
 import { rememberReturnPath } from '../auth/reauth';
-import type { Network, Peer, IPAMAllocation, User, PaginatedResponse, PeerConnectivityStatus, ACL, Group, Policy, PolicyRule, Route, DNSMapping, PeerReachability, APIToken, CaptivePortalEvent } from '../types';
+import type { Network, Peer, IPAMAllocation, User, PaginatedResponse, PeerConnectivityStatus, ACL, Group, Policy, PolicyRule, Route, DNSMapping, DNSRecord, DNSRecordInput, PeerReachability, APIToken, CaptivePortalEvent } from '../types';
 
 class ApiClient {
   private client: AxiosInstance;
@@ -556,6 +556,27 @@ class ApiClient {
 
   async deleteDNSMapping(networkId: string, routeId: string, dnsId: string): Promise<void> {
     await this.client.delete(`/networks/${networkId}/routes/${routeId}/dns/${dnsId}`);
+  }
+
+  // DNS records of any type, in any zone
+  async getDNSRecords(networkId: string): Promise<DNSRecord[]> {
+    const response = await this.client.get(`/networks/${networkId}/dns/records`);
+    return response.data ?? [];
+  }
+
+  async createDNSRecord(networkId: string, data: DNSRecordInput): Promise<DNSRecord> {
+    const response = await this.client.post(`/networks/${networkId}/dns/records`, data);
+    return response.data;
+  }
+
+  /** Replaces every field of the record. */
+  async updateDNSRecord(networkId: string, recordId: string, data: DNSRecordInput): Promise<DNSRecord> {
+    const response = await this.client.put(`/networks/${networkId}/dns/records/${recordId}`, data);
+    return response.data;
+  }
+
+  async deleteDNSRecord(networkId: string, recordId: string): Promise<void> {
+    await this.client.delete(`/networks/${networkId}/dns/records/${recordId}`);
   }
 
   // API Tokens
