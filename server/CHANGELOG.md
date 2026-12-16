@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.2](https://github.com/pewty-fr/wirety/compare/wirety-server/v3.2.1...wirety-server/v3.2.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** bump github.com/modelcontextprotocol/go-sdk in /server ([#506](https://github.com/pewty-fr/wirety/issues/506)) ([822f2b4](https://github.com/pewty-fr/wirety/commit/822f2b44998ea7ab318e808638a1944969098f08))
+* **deps:** bump golang.org/x/crypto from 0.60.0 to 0.61.0 in /server ([#508](https://github.com/pewty-fr/wirety/issues/508)) ([1ef538a](https://github.com/pewty-fr/wirety/commit/1ef538ad5cb1c5eac4440a40c090a3c7d28077d5))
+
 ## [3.2.1](https://github.com/pewty-fr/wirety/compare/wirety-server/v3.2.0...wirety-server/v3.2.1) (2026-12-08)
 
 
