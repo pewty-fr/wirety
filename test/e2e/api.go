@@ -274,3 +274,25 @@ func (c *apiClient) createDNS(ctx context.Context, networkID, routeID string, re
 	err := c.do(ctx, http.MethodPost, "/networks/"+networkID+"/routes/"+routeID+"/dns", req, &out)
 	return out, err
 }
+
+// createDNSRecordReq declares a DNS record of any type, in any zone.
+type createDNSRecordReq struct {
+	Zone  string `json:"zone,omitempty"`
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Value string `json:"value"`
+	TTL   uint32 `json:"ttl,omitempty"`
+}
+
+type dnsRecord struct {
+	ID    string `json:"id"`
+	FQDN  string `json:"fqdn"`
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+func (c *apiClient) createDNSRecord(ctx context.Context, networkID string, req createDNSRecordReq) (dnsRecord, error) {
+	var out dnsRecord
+	err := c.do(ctx, http.MethodPost, "/networks/"+networkID+"/dns/records", req, &out)
+	return out, err
+}

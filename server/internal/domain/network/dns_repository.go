@@ -14,3 +14,13 @@ type DNSRepository interface {
 	// Get all DNS mappings for a network (for DNS server configuration)
 	GetNetworkDNSMappings(ctx context.Context, networkID string) ([]*DNSMapping, error)
 }
+
+// DNSRecordRepository stores the DNS records of networks: records of any type,
+// in any zone (see DNSRecord).
+type DNSRecordRepository interface {
+	CreateDNSRecord(ctx context.Context, record *DNSRecord) error
+	GetDNSRecord(ctx context.Context, networkID, recordID string) (*DNSRecord, error)
+	UpdateDNSRecord(ctx context.Context, record *DNSRecord) error
+	DeleteDNSRecord(ctx context.Context, networkID, recordID string) error
+	ListDNSRecords(ctx context.Context, networkID string) ([]*DNSRecord, error)
+}

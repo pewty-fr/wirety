@@ -122,6 +122,7 @@ type mockDNSServer struct {
 	domain          string
 	peers           []dom.DNSPeer
 	upstreamServers []string
+	records         []dom.DNSRecord
 	started         bool
 	startErr        error
 }
@@ -148,6 +149,12 @@ func (m *mockDNSServer) SetUpstreamServers(servers []string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.upstreamServers = servers
+}
+
+func (m *mockDNSServer) SetRecords(records []dom.DNSRecord) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.records = records
 }
 
 func (m *mockDNSServer) Domain() string {

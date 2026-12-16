@@ -21,17 +21,24 @@ type WebSocketNotifier interface {
 // (IPv6Address) value.  At least one is always non-empty.  For peer records
 // IPv4 = peer.Address, IPv6 = peer.AddressV6.  For route-based records both
 // fields come from the underlying DNSMapping (since migration 027).
+//
+// Records of any type ("record", see network.DNSRecord) carry their record
+// type and value instead of addresses.
 type DNSRecord struct {
 	Name        string `json:"name"`
 	IPAddress   string `json:"ip_address,omitempty"`
 	IPv6Address string `json:"ip_address_v6,omitempty"`
 	FQDN        string `json:"fqdn"`
-	Type        string `json:"type"` // "peer" or "route"
+	Type        string `json:"type"` // "peer", "route" or "record"
+	RecordType  string `json:"record_type,omitempty"`
+	Value       string `json:"value,omitempty"`
+	TTL         uint32 `json:"ttl,omitempty"`
 }
 
 // Service implements the business logic for DNS mapping management
 type Service struct {
 	dnsRepo    network.DNSRepository
+	recordRepo network.DNSRecordRepository
 	routeRepo  network.RouteRepository
 	peerRepo   network.Repository
 	wsNotifier WebSocketNotifier
@@ -280,6 +287,23 @@ func (s *Service) GetNetworkDNSRecords(ctx context.Context, networkID string) ([
 			FQDN:        fqdn,
 			Type:        "route",
 		})
+	}
+
+	if s.recordRepo != nil {
+		zoneRecords, err := s.recordRepo.ListDNSRecords(ctx, networkID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list DNS records: %w", err)
+		}
+		for _, r := range zoneRecords {
+			records = append(records, DNSRecord{
+				Name:       r.Name,
+				FQDN:       network.DNSRecordFQDN(r.Zone, r.Name, net.GetDomain()),
+				Type:       "record",
+				RecordType: r.Type,
+				Value:      r.Value,
+				TTL:        r.TTL,
+			})
+		}
 	}
 
 	return records, nil

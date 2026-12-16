@@ -1067,7 +1067,7 @@ Retourne `400 Bad Request` avec des détails si l'attachement crée une dépenda
 
 Les correspondances DNS nécessitent `DB_ENABLED=true`. Tous les endpoints DNS sont **[admin]** uniquement.
 
-Les correspondances DNS résolvent des noms d'hôte dans le CIDR d'une route vers des adresses IP spécifiques. Le format FQDN est `<nom>.<nom_route>.<suffixe_domaine>`.
+Les correspondances DNS résolvent des noms d'hôte dans le CIDR d'une route vers des adresses IP spécifiques. Le format FQDN est `<nom>.<nom_réseau>.<suffixe_domaine>`. Pour déclarer un enregistrement d'un autre type, ou un nom d'une autre zone, utilisez les [enregistrements DNS](#enregistrements-dns).
 
 ### Lister les correspondances DNS [admin]
 
@@ -1159,6 +1159,86 @@ Retourne tous les enregistrements DNS pour un réseau (basés sur les peers et l
 |--------|--------|
 | `"peer"` | Peer dans le réseau |
 | `"route"` | Correspondance DNS attachée à une route |
+| `"record"` | [Enregistrement DNS](#enregistrements-dns) de tout type : `record_type`, `value` et `ttl` au lieu des adresses |
+
+---
+
+## Enregistrements DNS
+
+Les enregistrements DNS nécessitent `DB_ENABLED=true`. Tous leurs endpoints sont **[admin]** uniquement.
+
+Un enregistrement DNS déclare un nom de **tout type** (`A`, `AAAA`, `CNAME`, `MX`, `TXT`, `SRV`, `CAA`, `NS`, `PTR`, `HTTPS`, `SVCB`, `SSHFP`, `TLSA`… ou `TYPEnnn`) dans **toute zone** : la zone du réseau (`<nom_réseau>.<suffixe_domaine>`) ou n'importe quelle autre, zones publiques comprises. Les serveurs DNS des jump peers le répondent à tous les peers du réseau à la place du DNS public. Voir [comment les peers résolvent ces noms](./guides/user.md#comment-les-peers-résolvent-les-enregistrements-dns).
+
+Ils nécessitent des agents de la même version ou plus récents : les agents plus anciens les ignorent.
+
+### Objet Enregistrement DNS
+
+```json
+{
+  "id": "rr-uuid",
+  "network_id": "net-uuid",
+  "zone": "example.com",
+  "name": "git",
+  "type": "A",
+  "value": "10.0.0.5",
+  "ttl": 300,
+  "fqdn": "git.example.com",
+  "created_at": "2024-01-01T00:00:00Z",
+  "updated_at": "2024-01-01T00:00:00Z"
+}
+```
+
+| Champ | Description |
+|-------|-------------|
+| `zone` | La zone de l'enregistrement, par ex. `example.com`. Vide (`""`) pour la zone du réseau. Stockée en minuscules, sans point final. |
+| `name` | Relatif à la zone, sans point final : `@` pour la zone elle-même, `*` ou `*.<labels>` pour un joker (il couvre un seul label). |
+| `type` | Le type d'enregistrement, en majuscules. `ANY`, `AXFR`, `IXFR`, `OPT`, `TSIG`, `TKEY` et les types DNSSEC (`RRSIG`, `NSEC`, `NSEC3`) ne peuvent pas être déclarés. |
+| `value` | Les données de l'enregistrement au format fichier de zone, par ex. `10 mail.example.com.` pour un `MX`, `0 issue "letsencrypt.org"` pour un `CAA`. Contrairement à un fichier de zone, les noms y sont absolus, avec ou sans point final : `mail.example.com` est stocké `mail.example.com.`. `@` désigne la zone de l'enregistrement. Un nom d'un seul label sans point final (`mail`) est refusé : écrivez-le en entier (`mail.example.com`), ou avec son point (`mail.`) si c'est bien un nom de premier niveau. Une valeur `TXT` sans guillemets est mise entre guillemets pour vous, ainsi `v=DMARC1; p=none` garde son `;`. |
+| `ttl` | En secondes, de 1 à 604800 (une semaine). 60 si absent ou `0`. |
+| `fqdn` | Le nom que les peers interrogent (lecture seule). |
+
+### Lister les enregistrements DNS [admin]
+
+**`GET /networks/:networkId/dns/records`**
+
+**Réponse `200`** — tableau d'objets Enregistrement DNS.
+
+### Obtenir un enregistrement DNS [admin]
+
+**`GET /networks/:networkId/dns/records/:recordId`**
+
+**Réponse `200`** — objet Enregistrement DNS.
+
+### Créer un enregistrement DNS [admin]
+
+**`POST /networks/:networkId/dns/records`**
+
+**Corps de la requête**
+```json
+{
+  "zone": "example.com",
+  "name": "git",
+  "type": "A",
+  "value": "10.0.0.5",
+  "ttl": 300
+}
+```
+
+`name`, `type` et `value` sont obligatoires ; `zone` et `ttl` sont facultatifs. **Réponse `201`** — objet Enregistrement DNS.
+
+**Erreurs** — `400` pour un champ invalide (le message le nomme), pour un `CNAME` sur un nom qui a d'autres enregistrements (ou un autre enregistrement sur un nom qui a un `CNAME`), et pour un `CNAME` sur le nom d'un peer ou d'une adresse derrière une route ; `409` quand le même enregistrement (nom, type et valeur) existe déjà.
+
+### Remplacer un enregistrement DNS [admin]
+
+**`PUT /networks/:networkId/dns/records/:recordId`**
+
+Contrairement aux autres endpoints `PUT`, tous les champs sont remplacés : le corps est le même qu'à la création, et un champ absent prend sa valeur par défaut (`zone` la zone du réseau, `ttl` 60). **Réponse `200`** — objet Enregistrement DNS.
+
+### Supprimer un enregistrement DNS [admin]
+
+**`DELETE /networks/:networkId/dns/records/:recordId`**
+
+**Réponse `204 No Content`**
 
 ---
 

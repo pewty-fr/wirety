@@ -48,10 +48,15 @@ Provide name resolution for IP addresses within route networks.
 
 **Key Features:**
 - Associate names with IPs in route CIDRs
-- FQDN format: `name.route.domain`
+- FQDN format: `name.network.domain`
 - Propagate to jump peer DNS servers
 
 **Learn More:** [User Guide - DNS](./guides/user.md#dns-mappings)
+
+### DNS Records
+Declare records of any type (`CNAME`, `MX`, `TXT`, `SRV`…) in the network's zone or in any other zone, public ones included: the jump peers answer them in place of the public DNS.
+
+**Learn More:** [User Guide - DNS records](./guides/user.md#dns-records-of-any-type-in-any-zone)
 
 ### Default Groups
 Automatically assign groups to peers created by non-administrator users.
@@ -193,6 +198,11 @@ GET    /api/v1/networks/:networkId/routes/:routeId/dns
 PUT    /api/v1/networks/:networkId/routes/:routeId/dns/:dnsId
 DELETE /api/v1/networks/:networkId/routes/:routeId/dns/:dnsId
 GET    /api/v1/networks/:networkId/dns
+GET    /api/v1/networks/:networkId/dns/records
+POST   /api/v1/networks/:networkId/dns/records
+GET    /api/v1/networks/:networkId/dns/records/:recordId
+PUT    /api/v1/networks/:networkId/dns/records/:recordId
+DELETE /api/v1/networks/:networkId/dns/records/:recordId
 ```
 
 **Full Details:** [API Reference](./api-reference.md)

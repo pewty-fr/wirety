@@ -3,7 +3,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 import { server } from '../../test/setup';
-import { db, requestsTo, seedNetwork, seedPeer, seedRoute } from '../../test/fakeApi';
+import { db, requestsTo, seedDNSRecord, seedNetwork, seedPeer, seedRoute } from '../../test/fakeApi';
 import { findDialog, pick } from '../../test/helpers';
 import { renderApp } from '../../test/renderApp';
 import type { DNSMapping } from '../../types';
@@ -290,13 +290,16 @@ describe('DNS records', () => {
     expect(screen.getAllByRole('button', { name: 'New record' })[0]).toBeEnabled();
   });
 
-  it('explains that a route is needed first', async () => {
+  it('offers records of any type in a network without routes', async () => {
     seedNetwork({ name: 'corp' });
-    renderApp('/dns');
-    expect(await screen.findByText('No route in corp')).toBeInTheDocument();
-    expect(screen.getByText(/create a route in this network first/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New record' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Go to routes' })).toBeInTheDocument();
+    const { user } = renderApp('/dns');
+    expect(await screen.findByText('No DNS record yet')).toBeInTheDocument();
+
+    const dialog = await openNewRecord(user);
+    expect(within(dialog).getByRole('combobox', { name: 'Type' })).toHaveValue('A');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Type' }));
+    expect(await screen.findByRole('option', { name: /^Address behind a route/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: /Create a route first/ })).toBeInTheDocument();
   });
 
   it('explains that a network is needed first', async () => {
@@ -309,5 +312,205 @@ describe('DNS records', () => {
     db.me = { ...db.me, role: 'user' };
     renderApp('/dns');
     expect(await screen.findByText('Only administrators can manage DNS records.')).toBeInTheDocument();
+  });
+
+  describe('of any type, in any zone', () => {
+    const recordCreations = () => requestsTo('POST', /\/dns\/records$/);
+
+    it('lists them with the addresses behind routes, zone by zone', async () => {
+      const { net, dc } = seedCorp();
+      seedRecord(dc.id, { name: 'nas', ip_address: '10.0.0.50' });
+      seedDNSRecord(net.id, { zone: 'example.com', name: 'git', type: 'A', value: '10.0.0.5', ttl: 300 });
+      seedDNSRecord(net.id, { zone: '', name: '@', type: 'MX', value: '10 mail.example.com.' });
+      seedDNSRecord(net.id, { zone: 'example.com', name: '_dmarc', type: 'TXT', value: '"v=DMARC1; p=none"' });
+      renderApp('/dns');
+
+      const table = await screen.findByRole('table');
+      const names = within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[0].firstChild?.textContent);
+      // The network's zone (corp.internal) sorts before example.com.
+      expect(names).toEqual(['corp.internal', 'nas.corp.internal', '_dmarc.example.com', 'git.example.com']);
+      const git = within(table).getByText('git.example.com').closest('tr')!;
+      expect(within(git).getByText('A')).toBeInTheDocument();
+      expect(within(git).getByText('10.0.0.5')).toBeInTheDocument();
+      expect(within(git).getByText('TTL 300 s')).toBeInTheDocument();
+      expect(within(table).getByText('"v=DMARC1; p=none"')).toBeInTheDocument();
+    });
+
+    it('overrides a name of a public zone', async () => {
+      const { net } = seedCorp();
+      const { user } = renderApp('/dns');
+
+      const dialog = await openNewRecord(user);
+      await pick(user, dialog, 'Type', /^A ?IPv4/);
+      expect(within(dialog).queryByRole('combobox', { name: 'Route' })).not.toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText(/^Name/), 'git');
+      await user.type(within(dialog).getByLabelText('Zone'), 'Example.com.');
+      expect(within(dialog).getByText('git.example.com')).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText(/^Value/), '10.0.0.5');
+      await user.type(within(dialog).getByLabelText('TTL'), '300');
+      await user.click(within(dialog).getByRole('button', { name: 'Create record' }));
+
+      expect(await screen.findByText('DNS record “git.example.com” created')).toBeInTheDocument();
+      expect(recordCreations()).toEqual([
+        {
+          method: 'POST',
+          path: `/networks/${net.id}/dns/records`,
+          body: { name: 'git', type: 'A', value: '10.0.0.5', zone: 'example.com', ttl: 300 },
+        },
+      ]);
+      expect(within(await screen.findByRole('table')).getByText('git.example.com')).toBeInTheDocument();
+    });
+
+    it('creates a record on the network\'s own zone', async () => {
+      const { net } = seedCorp();
+      const { user } = renderApp('/dns');
+
+      const dialog = await openNewRecord(user);
+      await pick(user, dialog, 'Type', 'TXT');
+      expect(within(dialog).getByLabelText('Zone')).toHaveAttribute('placeholder', 'corp.internal');
+      await user.type(within(dialog).getByLabelText(/^Name/), '@');
+      expect(within(dialog).getByText('corp.internal')).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText(/^Value/), 'v=spf1 -all');
+      await user.click(within(dialog).getByRole('button', { name: 'Create record' }));
+
+      await screen.findByText('DNS record “corp.internal” created');
+      // Neither the zone nor the TTL is sent: the server uses its defaults.
+      expect(recordCreations()[0]).toEqual({
+        method: 'POST',
+        path: `/networks/${net.id}/dns/records`,
+        body: { name: '@', type: 'TXT', value: 'v=spf1 -all' },
+      });
+    });
+
+    it('creates a record of a type the list does not offer', async () => {
+      seedCorp();
+      const { user } = renderApp('/dns');
+
+      const dialog = await openNewRecord(user);
+      await pick(user, dialog, 'Type', 'Other type');
+      await user.type(within(dialog).getByLabelText(/^Type name/), 'naptr');
+      await user.type(within(dialog).getByLabelText(/^Name/), 'sip');
+      await user.type(within(dialog).getByLabelText('Zone'), 'example.com');
+      await user.type(within(dialog).getByLabelText(/^Value/), '100 10 "u" "E2U+sip" "!^.*$!sip:info@example.com!" .');
+      await user.click(within(dialog).getByRole('button', { name: 'Create record' }));
+
+      await screen.findByText('DNS record “sip.example.com” created');
+      expect(recordCreations()[0].body).toMatchObject({ type: 'NAPTR', name: 'sip', zone: 'example.com' });
+    });
+
+    it('checks the form before sending anything', async () => {
+      seedCorp();
+      const { user } = renderApp('/dns');
+      const dialog = await openNewRecord(user);
+      await pick(user, dialog, 'Type', 'AAAA');
+
+      await user.click(within(dialog).getByRole('button', { name: 'Create record' }));
+      expect(within(dialog).getByText('Give the record a name, or @ for the zone itself.')).toBeInTheDocument();
+      expect(within(dialog).getByText('Enter the value of the record.')).toBeInTheDocument();
+
+      await user.type(within(dialog).getByLabelText(/^Name/), 'git.example.com.');
+      await user.type(within(dialog).getByLabelText('Zone'), 'exa mple.com');
+      await user.type(within(dialog).getByLabelText(/^Value/), '10.0.0.5');
+      await user.type(within(dialog).getByLabelText('TTL'), '999999');
+      await user.click(within(dialog).getByRole('button', { name: 'Create record' }));
+
+      expect(
+        within(dialog).getByText('Use labels of letters, digits, hyphens and underscores, relative to the zone, or * for a wildcard.'),
+      ).toBeInTheDocument();
+      expect(
+        within(dialog).getByText('Use labels of letters, digits, hyphens and underscores separated by dots, e.g. example.com.'),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText('Enter an IPv6 address, e.g. fd00::50.')).toBeInTheDocument();
+      expect(within(dialog).getByText('Enter a number of seconds, from 1 to 604800 (a week).')).toBeInTheDocument();
+      expect(recordCreations()).toHaveLength(0);
+    });
+
+    it('explains how to write the names of the value, in the record\'s zone', async () => {
+      seedCorp();
+      const { user } = renderApp('/dns');
+      const dialog = await openNewRecord(user);
+      await pick(user, dialog, 'Type', /^CNAME/);
+      expect(within(dialog).getByText(/written in full \(git\.corp\.internal rather than git\); @ stands for corp\.internal\./)).toBeInTheDocument();
+
+      await user.type(within(dialog).getByLabelText('Zone'), 'Example.com.');
+      expect(within(dialog).getByText(/written in full \(git\.example\.com rather than git\); @ stands for example\.com\./)).toBeInTheDocument();
+    });
+
+    it('shows the server error in the dialog', async () => {
+      seedCorp();
+      server.use(
+        http.post('*/api/v1/networks/:id/dns/records', () =>
+          HttpResponse.json({ error: 'validation failed: value: not valid for a MX record: bad MX Mx' }, { status: 400 }),
+        ),
+      );
+      const { user } = renderApp('/dns');
+      const dialog = await openNewRecord(user);
+      await pick(user, dialog, 'Type', 'MX');
+      await user.type(within(dialog).getByLabelText(/^Name/), '@');
+      await user.type(within(dialog).getByLabelText(/^Value/), 'mail.example.com');
+
+      await user.click(within(dialog).getByRole('button', { name: 'Create record' }));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('not valid for a MX record');
+    });
+
+    it('edits a record, which cannot become an address behind a route', async () => {
+      const { net } = seedCorp();
+      const record = seedDNSRecord(net.id, { zone: 'example.com', name: 'git', type: 'A', value: '10.0.0.5', ttl: 300 });
+      const { user } = renderApp('/dns');
+
+      await user.click(await screen.findByRole('button', { name: 'Edit git.example.com A 10.0.0.5' }));
+      const dialog = await findDialog('Edit DNS record');
+      expect(within(dialog).getByRole('combobox', { name: 'Type' })).toHaveValue('A');
+      expect(within(dialog).getByLabelText('Zone')).toHaveValue('example.com');
+      expect(within(dialog).getByLabelText('TTL')).toHaveValue('300');
+      await user.click(within(dialog).getByRole('combobox', { name: 'Type' }));
+      expect(await screen.findByRole('option', { name: /^CNAME/ })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /^Address behind a route/ })).not.toBeInTheDocument();
+      await user.keyboard('{Escape}');
+
+      await user.clear(within(dialog).getByLabelText(/^Value/));
+      await user.type(within(dialog).getByLabelText(/^Value/), '10.0.0.6');
+      await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+      await screen.findByText('DNS record “git.example.com” saved');
+      expect(requestsTo('PUT', /\/dns\/records\//)).toEqual([
+        {
+          method: 'PUT',
+          path: `/networks/${net.id}/dns/records/${record.id}`,
+          body: { name: 'git', type: 'A', value: '10.0.0.6', zone: 'example.com', ttl: 300 },
+        },
+      ]);
+    });
+
+    it('edits a record of a type the list does not offer', async () => {
+      const { net } = seedCorp();
+      seedDNSRecord(net.id, { zone: 'example.com', name: 'x', type: 'TYPE65534', value: '\\# 2 abcd' });
+      const { user } = renderApp('/dns');
+
+      await user.click(await screen.findByRole('button', { name: /^Edit x\.example\.com TYPE65534/ }));
+      const dialog = await findDialog('Edit DNS record');
+      expect(within(dialog).getByRole('combobox', { name: 'Type' })).toHaveValue('Other type…');
+      expect(within(dialog).getByLabelText(/^Type name/)).toHaveValue('TYPE65534');
+    });
+
+    it('deletes a record after confirmation', async () => {
+      const { net } = seedCorp();
+      const record = seedDNSRecord(net.id, { zone: 'example.com', name: 'git', type: 'A', value: '10.0.0.5' });
+      const { user } = renderApp('/dns');
+
+      await user.click(await screen.findByRole('button', { name: 'Delete git.example.com A 10.0.0.5' }));
+      const confirm = await findDialog('Delete DNS record “git.example.com”?');
+      expect(within(confirm).getByText('git.example.com A 10.0.0.5')).toBeInTheDocument();
+      expect(within(confirm).getByText('Peers will get this name from the public DNS again.')).toBeInTheDocument();
+      await user.click(within(confirm).getByRole('button', { name: 'Delete record' }));
+
+      await screen.findByText('DNS record “git.example.com” deleted');
+      expect(requestsTo('DELETE', /\/dns\/records\//)[0].path).toBe(`/networks/${net.id}/dns/records/${record.id}`);
+      expect(await screen.findByText('No DNS record yet')).toBeInTheDocument();
+    });
   });
 });

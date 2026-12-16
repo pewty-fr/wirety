@@ -52,10 +52,15 @@ Fournissent la résolution de noms pour les adresses IP au sein des réseaux de 
 
 **Fonctionnalités clés :**
 - Associer des noms aux IPs dans les CIDR de routes
-- Format FQDN : `nom.route.domaine`
+- Format FQDN : `nom.réseau.domaine`
 - Propagation vers les serveurs DNS des jump peers
 
 **En savoir plus :** [Guide utilisateur - DNS](/guides/user.md#dns-mappings)
+
+### Enregistrements DNS
+Déclarent des enregistrements de tout type (`CNAME`, `MX`, `TXT`, `SRV`…) dans la zone du réseau ou dans n'importe quelle autre zone, zones publiques comprises : les jump peers les répondent à la place du DNS public.
+
+**En savoir plus :** [Guide utilisateur - Enregistrements DNS](/guides/user.md#enregistrements-dns-de-tout-type-dans-toute-zone)
 
 ### Groupes par défaut
 Assignent automatiquement des groupes aux peers créés par des utilisateurs non administrateurs.
@@ -197,6 +202,11 @@ GET    /api/v1/networks/:networkId/routes/:routeId/dns
 PUT    /api/v1/networks/:networkId/routes/:routeId/dns/:dnsId
 DELETE /api/v1/networks/:networkId/routes/:routeId/dns/:dnsId
 GET    /api/v1/networks/:networkId/dns
+GET    /api/v1/networks/:networkId/dns/records
+POST   /api/v1/networks/:networkId/dns/records
+GET    /api/v1/networks/:networkId/dns/records/:recordId
+PUT    /api/v1/networks/:networkId/dns/records/:recordId
+DELETE /api/v1/networks/:networkId/dns/records/:recordId
 ```
 
 **Détails complets :** [Référence API](./api-reference)

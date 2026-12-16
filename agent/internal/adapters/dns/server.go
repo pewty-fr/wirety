@@ -61,6 +61,11 @@ type Server struct {
 	// jump peer's iptables rules anyway.
 	peerRoutes map[string][]string
 
+	// records are the DNS records of any type, in any zone, pushed by the
+	// server, by owner name (lower case, without the trailing dot; wildcard
+	// owners start with "*.").  See answerLocal for how they are served.
+	records map[string][]dns.RR
+
 	mu sync.RWMutex
 }
 
@@ -248,51 +253,31 @@ func (s *Server) handleDNS(w dns.ResponseWriter, r *dns.Msg) {
 
 	resolved := false
 	for _, q := range r.Question {
-		// Only handle A and AAAA; forward everything else to upstream.
-		if q.Qtype != dns.TypeA && q.Qtype != dns.TypeAAAA {
+		name := strings.ToLower(strings.TrimSuffix(q.Name, "."))
+
+		// 1. Local names: peers, route DNS mappings, and the records of any
+		// type pushed by the server (see answerLocal).
+		//
+		// These ALWAYS resolve to their real data — the same answer for
+		// authenticated and unauthenticated peers.  We intentionally do NOT
+		// redirect unauthenticated peers to the captive portal IP here. The
+		// jump peer's iptables — not DNS — is the access boundary: an
+		// unauthenticated peer that learns the real IP still can't reach the
+		// resource (the FORWARD chain RSTs :443 and DROPs the rest), while its
+		// port-80 traffic is DNAT'd to the captive portal regardless of
+		// destination IP. Serving the real IP (never the portal IP) means the
+		// browser never caches the portal IP for an internal hostname, so once
+		// the peer authenticates the resource is reachable IMMEDIATELY — no
+		// waiting for a stale record to expire (Firefox/Chrome cache for ~60s
+		// regardless of the TTL=1 we used to set on the portal-redirect answer).
+		if s.answerLocal(m, q, name, 0) {
+			resolved = true
 			continue
 		}
-		name := strings.TrimSuffix(q.Name, ".")
 
-		// 1. Internal VPN domain records (peer names, route FQDNs).
-		//
-		// These ALWAYS resolve to their real peer/route address — the same
-		// answer for authenticated and unauthenticated peers:
-		//   - A queries   → real IPv4 address (NODATA if the record is IPv6-only)
-		//   - AAAA queries → real IPv6 address when present; NODATA otherwise
-		//
-		// We intentionally do NOT redirect unauthenticated peers to the captive
-		// portal IP here. The jump peer's iptables — not DNS — is the access
-		// boundary: an unauthenticated peer that learns the real IP still can't
-		// reach the resource (the FORWARD chain RSTs :443 and DROPs the rest),
-		// while its port-80 traffic is DNAT'd to the captive portal regardless of
-		// destination IP. Serving the real IP (never the portal IP) means the
-		// browser never caches the portal IP for an internal hostname, so once the
-		// peer authenticates the resource is reachable IMMEDIATELY — no waiting for
-		// a stale record to expire (Firefox/Chrome cache for ~60s regardless of
-		// the TTL=1 we used to set on the portal-redirect answer).
-		ipv4, ipv6 := s.lookupPeerAddresses(name)
-		if ipv4 != "" || ipv6 != "" {
-			if q.Qtype == dns.TypeA {
-				if ipv4 == "" {
-					// IPv6-only record — NODATA for A.
-					resolved = true
-					continue
-				}
-				m.Answer = append(m.Answer, &dns.A{
-					Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
-					A:   net.ParseIP(ipv4),
-				})
-			} else if q.Qtype == dns.TypeAAAA {
-				if ipv6 != "" {
-					m.Answer = append(m.Answer, &dns.AAAA{
-						Hdr:  dns.RR_Header{Name: q.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60},
-						AAAA: net.ParseIP(ipv6),
-					})
-				}
-				// else NODATA: record exists but has no IPv6 address.
-			}
-			resolved = true
+		// The captive portal only steers address lookups; everything else is
+		// forwarded to upstream.
+		if q.Qtype != dns.TypeA && q.Qtype != dns.TypeAAAA {
 			continue
 		}
 
@@ -403,6 +388,15 @@ func (s *Server) handleDNS(w dns.ResponseWriter, r *dns.Msg) {
 	}
 
 	if resolved {
+		// This server resolves recursively, through its upstream servers.
+		m.RecursionAvailable = true
+		// Keep the answer within what the client can receive over UDP: past
+		// it the truncated flag tells the client some records are missing.
+		size := dns.MinMsgSize
+		if opt := r.IsEdns0(); opt != nil && int(opt.UDPSize()) > size {
+			size = int(opt.UDPSize())
+		}
+		m.Truncate(size)
 		_ = w.WriteMsg(m)
 		return
 	}
@@ -412,11 +406,29 @@ func (s *Server) handleDNS(w dns.ResponseWriter, r *dns.Msg) {
 
 // forwardToUpstream forwards DNS queries to upstream DNS servers
 func (s *Server) forwardToUpstream(w dns.ResponseWriter, r *dns.Msg) {
+	if resp := s.exchangeUpstream(r); resp != nil {
+		_ = w.WriteMsg(resp)
+		return
+	}
+
+	// All upstreams failed, return SERVFAIL
+	m := new(dns.Msg)
+	m.SetReply(r)
+	m.SetRcode(r, dns.RcodeServerFailure)
+	_ = w.WriteMsg(m)
+
+	log.Warn().
+		Str("query", r.Question[0].Name).
+		Msg("all upstream DNS servers failed")
+}
+
+// exchangeUpstream sends a query to the upstream servers in turn and returns
+// the first response, or nil when none answers.
+func (s *Server) exchangeUpstream(r *dns.Msg) *dns.Msg {
 	s.mu.RLock()
 	upstreams := s.upstreamServers
 	s.mu.RUnlock()
 
-	// Try each upstream server until one responds
 	for _, upstream := range upstreams {
 		c := new(dns.Client)
 		c.Net = "udp"
@@ -431,26 +443,14 @@ func (s *Server) forwardToUpstream(w dns.ResponseWriter, r *dns.Msg) {
 			continue
 		}
 
-		// Successfully got a response from upstream
 		log.Debug().
 			Str("upstream", upstream).
 			Str("query", r.Question[0].Name).
 			Int("answers", len(resp.Answer)).
 			Msg("forwarded DNS query to upstream")
-
-		_ = w.WriteMsg(resp)
-		return
+		return resp
 	}
-
-	// All upstreams failed, return SERVFAIL
-	m := new(dns.Msg)
-	m.SetReply(r)
-	m.SetRcode(r, dns.RcodeServerFailure)
-	_ = w.WriteMsg(m)
-
-	log.Warn().
-		Str("query", r.Question[0].Name).
-		Msg("all upstream DNS servers failed")
+	return nil
 }
 
 // lookupPeerIP returns the IPv4 address for the given hostname, or an empty

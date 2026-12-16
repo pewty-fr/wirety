@@ -127,7 +127,7 @@ AAAA queries for all probe domains return NODATA to force IPv4, preventing peers
 
 #### Internal VPN domain resolution
 
-DNS queries for **internal VPN domain names** (peer hostnames, route FQDNs) always resolve to the resource's **real IP** — the same answer for authenticated and unauthenticated peers. DNS is **not** the access boundary; the jump peer's iptables is. An unauthenticated peer that learns the real IP still cannot reach the resource:
+DNS queries for **internal VPN domain names** (peer hostnames, route FQDNs, and the [DNS records](./guides/user.md#dns-records-of-any-type-in-any-zone) of the network, in any zone) always resolve to the resource's **real IP** — the same answer for authenticated and unauthenticated peers. DNS is **not** the access boundary; the jump peer's iptables is. An unauthenticated peer that learns the real IP still cannot reach the resource:
 
 - **HTTPS** (`:443`) → forwarded → the `WIRETY_JUMP` chain rejects it with a TCP reset. The connection fails fast with no certificate involved — so there is never an HSTS error, even for HSTS-only apps.
 - **HTTP** (`:80`) → forwarded → a nat `PREROUTING` DNAT redirects it to the local captive portal, which serves the `302` to the authentication page.

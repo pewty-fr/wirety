@@ -88,12 +88,16 @@ type RouteService interface {
 // DNSRecord represents a combined DNS record (peer or route-based).
 // Dual-stack: IPAddress (IPv4) and IPv6Address are independent — at least one
 // is always populated.  See application/dns/service.go::DNSRecord for details.
+// Records of any type ("record") carry their record type and value instead.
 type DNSRecord struct {
 	Name        string `json:"name"`
 	IPAddress   string `json:"ip_address,omitempty"`
 	IPv6Address string `json:"ip_address_v6,omitempty"`
 	FQDN        string `json:"fqdn"`
-	Type        string `json:"type"` // "peer" or "route"
+	Type        string `json:"type"` // "peer", "route" or "record"
+	RecordType  string `json:"record_type,omitempty"`
+	Value       string `json:"value,omitempty"`
+	TTL         uint32 `json:"ttl,omitempty"`
 }
 
 // DNSService defines the interface for DNS mapping operations
@@ -104,6 +108,19 @@ type DNSService interface {
 	DeleteDNSMapping(ctx context.Context, networkID, routeID, mappingID string) error
 	ListDNSMappings(ctx context.Context, networkID, routeID string) ([]*domain.DNSMapping, error)
 	GetNetworkDNSRecords(ctx context.Context, networkID string) ([]DNSRecord, error)
+
+	// Records of any type, in any zone, that belong to the network itself.
+	ListZoneRecords(ctx context.Context, networkID string) ([]*domain.DNSRecord, error)
+	GetZoneRecord(ctx context.Context, networkID, recordID string) (*domain.DNSRecord, error)
+	CreateZoneRecord(ctx context.Context, networkID string, req *domain.DNSRecordRequest) (*domain.DNSRecord, error)
+	UpdateZoneRecord(ctx context.Context, networkID, recordID string, req *domain.DNSRecordRequest) (*domain.DNSRecord, error)
+	DeleteZoneRecord(ctx context.Context, networkID, recordID string) error
+}
+
+// webSocketNotifierSetter is implemented by the services that push their
+// changes to the connected agents.
+type webSocketNotifierSetter interface {
+	SetWebSocketNotifier(notifier *WebSocketManager)
 }
 
 // NewHandler creates a new API handler
@@ -112,6 +129,10 @@ func NewHandler(service *network.Service, ipamService *ipam.Service, authService
 
 	service.SetWebSocketNotifier(wsManager)
 	service.SetWebSocketConnectionChecker(wsManager)
+	// DNS changes must reach the jump peers' DNS servers right away.
+	if n, ok := dnsService.(webSocketNotifierSetter); ok {
+		n.SetWebSocketNotifier(wsManager)
+	}
 
 	return &Handler{
 		service:       service,
@@ -283,6 +304,21 @@ func (h *Handler) RegisterRoutes(r *gin.Engine, authMiddleware gin.HandlerFunc, 
 				} else {
 					networkOps.Any("/routes/*path", requireAdmin, dbOnlyHandler("routes"))
 					networkOps.GET("/dns", requireAdmin, dbOnlyHandler("DNS records"))
+				}
+
+				// DNS records of any type, in any zone (admin only) — requires DB_ENABLED=true
+				if h.dnsService != nil {
+					records := networkOps.Group("/dns/records")
+					records.Use(requireAdmin)
+					{
+						records.GET("", h.ListZoneRecords)
+						records.POST("", h.CreateZoneRecord)
+						records.GET("/:recordId", h.GetZoneRecord)
+						records.PUT("/:recordId", h.UpdateZoneRecord)
+						records.DELETE("/:recordId", h.DeleteZoneRecord)
+					}
+				} else {
+					networkOps.Any("/dns/records/*path", requireAdmin, dbOnlyHandler("DNS records"))
 				}
 			}
 		}

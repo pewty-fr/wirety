@@ -43,6 +43,7 @@ type Service struct {
 	groupRepo           network.GroupRepository
 	routeRepo           network.RouteRepository
 	dnsRepo             network.DNSRepository
+	dnsRecordRepo       network.DNSRecordRepository
 	policyRepo          network.PolicyRepository
 	policyService       PolicyService
 	wsNotifier          WebSocketNotifier
@@ -97,6 +98,36 @@ func NewService(networkRepo network.Repository, ipamRepo ipam.Repository, authRe
 		liveEndpoints: make(map[string]map[string]string),
 		idleTimeout:   DefaultCaptivePortalIdleTimeout,
 	}
+}
+
+// SetDNSRecordRepository sets where the network's DNS records of any type, in
+// any zone, are read from to configure the jump peers' DNS servers.
+func (s *Service) SetDNSRecordRepository(repo network.DNSRecordRepository) {
+	s.dnsRecordRepo = repo
+}
+
+// dnsZoneRecords returns the network's DNS records as the jump agents serve
+// them.  A failure to read them is logged, not returned: the jump peer keeps
+// serving the peers and routes.
+func (s *Service) dnsZoneRecords(ctx context.Context, net *network.Network) []DNSZoneRecord {
+	if s.dnsRecordRepo == nil {
+		return nil
+	}
+	records, err := s.dnsRecordRepo.ListDNSRecords(ctx, net.ID)
+	if err != nil {
+		log.Warn().Err(err).Str("network_id", net.ID).Msg("failed to list DNS records for the jump peers")
+		return nil
+	}
+	out := make([]DNSZoneRecord, 0, len(records))
+	for _, r := range records {
+		out = append(out, DNSZoneRecord{
+			Name:  network.DNSRecordFQDN(r.Zone, r.Name, net.GetDomain()),
+			Type:  r.Type,
+			TTL:   r.TTL,
+			Value: r.Value,
+		})
+	}
+	return out
 }
 
 // SetPolicyService sets the policy service for iptables rule generation
@@ -672,28 +703,23 @@ type PeerDNSConfig struct {
 	Domain          string    `json:"domain"`
 	Peers           []DNSPeer `json:"peers"`
 	UpstreamServers []string  `json:"upstream_servers"` // Upstream DNS servers for forwarding
+	// Records are the network's DNS records of any type, in any zone, which
+	// the jump peer answers in place of the upstream servers.  Agents older
+	// than this field ignore it.
+	Records []DNSZoneRecord `json:"records,omitempty"`
+}
+
+// DNSZoneRecord is a DNS record as the jump agents serve it.
+type DNSZoneRecord struct {
+	Name  string `json:"name"` // fully qualified, without the trailing dot
+	Type  string `json:"type"`
+	TTL   uint32 `json:"ttl"`
+	Value string `json:"value"` // zone file format
 }
 
 // sanitizeDNSLabel converts a peer name into a DNS-safe lowercase label.
 func sanitizeDNSLabel(s string) string {
-	// Simple sanitation: lowercase and replace invalid chars with '-'
-	out := make([]rune, 0, len(s))
-	for _, r := range s {
-		switch {
-		case r >= 'A' && r <= 'Z':
-			out = append(out, r+'a'-'A')
-		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-':
-			out = append(out, r)
-		case r == '_' || r == '.' || r == ' ':
-			out = append(out, '-')
-		default:
-			out = append(out, '-')
-		}
-	}
-	if len(out) == 0 {
-		return "peer"
-	}
-	return string(out)
+	return network.DNSLabel(s)
 }
 
 // JumpPolicy contains policy data for jump agent filtering
@@ -798,10 +824,6 @@ func (s *Service) GeneratePeerConfigWithDNS(ctx context.Context, networkID, peer
 				// Build FQDN from the *network's* name + domain suffix.  The
 				// route the mapping belongs to is still looked up so we can
 				// skip orphans, but it no longer influences the resolved name.
-				networkDomainSuffix := net.DomainSuffix
-				if networkDomainSuffix == "" {
-					networkDomainSuffix = "internal"
-				}
 				for _, mapping := range routeMappings {
 					if _, err := s.routeRepo.GetRoute(ctx, networkID, mapping.RouteID); err != nil {
 						// Skip if route not found
@@ -809,24 +831,7 @@ func (s *Service) GeneratePeerConfigWithDNS(ctx context.Context, networkID, peer
 					}
 
 					// Format: <record-name>.<network-name>.<network-domain-suffix>
-					//
-					// Wildcard names ("*" or "*.sub") must keep the "*." prefix
-					// intact — sanitizeDNSLabel would corrupt it.  Only the
-					// non-wildcard portion of the suffix goes through sanitization.
-					var fqdn string
-					switch {
-					case mapping.Name == "*":
-						// bare wildcard → "*.network.suffix"
-						fqdn = fmt.Sprintf("*.%s.%s", sanitizeDNSLabel(net.Name), networkDomainSuffix)
-					case strings.HasPrefix(mapping.Name, "*."):
-						// e.g. "*.api" → "*.api.network.suffix"
-						// The suffix labels after "*." are already validated
-						// (alphanumeric + hyphens only); just lowercase them.
-						subPath := strings.ToLower(mapping.Name[2:])
-						fqdn = fmt.Sprintf("*.%s.%s.%s", subPath, sanitizeDNSLabel(net.Name), networkDomainSuffix)
-					default:
-						fqdn = fmt.Sprintf("%s.%s.%s", sanitizeDNSLabel(mapping.Name), sanitizeDNSLabel(net.Name), networkDomainSuffix)
-					}
+					fqdn := mapping.ServedFQDN(net)
 
 					// Place each address in the correct family slot.  DNSPeer
 					// has separate IP (IPv4) and IPv6 fields and the agent's
@@ -856,6 +861,7 @@ func (s *Service) GeneratePeerConfigWithDNS(ctx context.Context, networkID, peer
 			Domain:          fmt.Sprintf("%s.%s", net.Name, domainSuffix),
 			Peers:           peerList,
 			UpstreamServers: net.DNS, // Use network's configured DNS servers for forwarding
+			Records:         s.dnsZoneRecords(ctx, net),
 		}
 	} else {
 		// For non-jump peers using agent, send an empty policy to trigger firewall initialization

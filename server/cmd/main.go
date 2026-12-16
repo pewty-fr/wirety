@@ -135,6 +135,9 @@ func main() {
 
 	// Initialize services
 	networkService := appnetwork.NewService(networkRepo, ipamRepo, userRepo, groupRepo, routeRepo, dnsRepo, policyRepo)
+	if recordRepo, ok := dnsRepo.(domainnetwork.DNSRecordRepository); ok {
+		networkService.SetDNSRecordRepository(recordRepo)
+	}
 	if r, ok := networkRepo.(interface{ SetCaptivePortalSessionTTL(time.Duration) }); ok {
 		r.SetCaptivePortalSessionTTL(cfg.CaptivePortalSessionTTL)
 		log.Info().Dur("captive_portal_session_ttl", cfg.CaptivePortalSessionTTL).Msg("captive portal session duration")
@@ -202,6 +205,9 @@ func main() {
 	var dnsService api.DNSService
 	if dnsRepo != nil {
 		dnsServiceImpl := appdns.NewService(dnsRepo, routeRepo, networkRepo)
+		if recordRepo, ok := dnsRepo.(domainnetwork.DNSRecordRepository); ok {
+			dnsServiceImpl.SetRecordRepository(recordRepo)
+		}
 		dnsService = api.NewDNSServiceAdapter(dnsServiceImpl)
 	}
 
