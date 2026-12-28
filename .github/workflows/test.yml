@@ -83,7 +83,7 @@ jobs:
       - name: Go security
         # Pinned for the same reason as golangci-lint: @master picks up new
         # rules with no code change. Bump deliberately.
-        uses: securego/gosec@v2.30.0
+        uses: securego/gosec@v2.31.0
         with:
           args: ./agent/...
       
@@ -121,7 +121,7 @@ jobs:
       - name: Go security
         # Pinned for the same reason as golangci-lint: @master picks up new
         # rules with no code change. Bump deliberately.
-        uses: securego/gosec@v2.30.0
+        uses: securego/gosec@v2.31.0
         with:
           args: ./server/...
       
